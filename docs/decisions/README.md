@@ -16,6 +16,7 @@ is that nobody (including us, later) has to rediscover a dead end.
 | [0008](0008-stream-fills-the-screen.md) | The stream fills the screen; everything else is in the in-feed menu | Accepted |
 | [0009](0009-screen-off-and-lock.md) | When the host's phone screen turns off or locks | Accepted |
 | [0010](0010-show-points-live.md) | "Show points live": points drawn over everything on the host's screen | Accepted |
+| [0011](0011-quality-and-sound.md) | Stream quality on a local network, and the host's sound | Proposed |
 
 ## Adding or changing a decision
 

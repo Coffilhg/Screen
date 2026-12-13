@@ -110,7 +110,10 @@ abstract final class ScreenCapture {
           'deviceId': {'exact': chosen.id},
           'mandatory': {'frameRate': 30.0},
         },
-        'audio': false,
+        // The computer's own sound ("loopback"), so viewers hear it too.
+        // Supported by flutter_webrtc on Windows; elsewhere it is ignored
+        // or refused, and the catch below then reports it.
+        'audio': Platform.isWindows,
       });
     } on CaptureException {
       if (!keepService) await AndroidBridge.stopCaptureService();

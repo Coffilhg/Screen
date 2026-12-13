@@ -61,7 +61,9 @@ class HostStreaming {
       final peer = _Peer(connection);
       _connections[viewerId] = peer;
       for (final track in _stream.getTracks()) {
-        peer.senders.add(await connection.addTrack(track, _stream));
+        final sender = await connection.addTrack(track, _stream);
+        peer.senders.add(sender);
+        if (track.kind == 'video') await _tune(sender);
       }
       // Network routes found by WebRTC go to the viewer as they turn up.
       connection.onIceCandidate = (candidate) {
@@ -82,6 +84,27 @@ class HostStreaming {
       // Most likely the viewer left while this was being set up. Without a
       // video connection they still have the chat.
       await _disconnect(viewerId);
+    }
+  }
+
+  /// Video settings for a local network (owner's report 2026-12-14: poor
+  /// quality and frame rate on viewers). By default WebRTC treats a shared
+  /// screen as "keep the resolution, drop frames" and caps the bit rate
+  /// for the internet. On a home network there is room for much more, and
+  /// smooth motion matters as much as sharpness. Not yet measured on the
+  /// devices; see record 0011.
+  Future<void> _tune(RTCRtpSender sender) async {
+    try {
+      final parameters = sender.parameters;
+      parameters.degradationPreference = RTCDegradationPreference.BALANCED;
+      for (final encoding in parameters.encodings ?? <RTCRtpEncoding>[]) {
+        encoding.maxBitrate = 8000000; // 8 Mbit/s
+        encoding.maxFramerate = 30;
+        encoding.scaleResolutionDownBy = 1.0;
+      }
+      await sender.setParameters(parameters);
+    } catch (_) {
+      // Older systems may refuse a setting; the defaults still work.
     }
   }
 
