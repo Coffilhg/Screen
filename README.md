@@ -30,8 +30,8 @@ about what is on it.
 
 | System | Share | Watch | Tried so far |
 |---|---|---|---|
-| Android (Samsung phones first) | Yes | Yes | Builds; not yet run on a phone |
-| Windows | Yes | Yes | Sharing to a viewer on the same computer works |
+| Android (Samsung phones first) | Yes | Yes | Sharing and watching with a Windows computer on one Wi-Fi work |
+| Windows | Yes | Yes | Sharing and watching with an Android phone on one Wi-Fi work |
 | Linux, macOS | Yes | Yes | Not built yet |
 | iOS | Not yet | Join by address only | Not built yet |
 

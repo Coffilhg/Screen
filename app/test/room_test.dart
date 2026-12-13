@@ -296,6 +296,24 @@ void main() {
     expect(signal.data['sdp'], 'v=0 answer');
   });
 
+  test('a viewer that starts listening late still gets the offer', () async {
+    // The host offers video the moment someone joins. The viewer page
+    // only starts listening once its video renderer is ready, which can be
+    // later. The offer must wait for it instead of being lost.
+    final server = await openRoom(password: 's3cret');
+    server.joined.listen(
+      (viewer) => server.sendSignal(viewer.id, Msg.offer, {'sdp': 'early'}),
+    );
+    final bob = await join(server, 'Bob', password: 's3cret');
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    final (type, data) = await next(bob.signals);
+    expect(type, Msg.offer);
+    expect(data['sdp'], 'early');
+    // The chat from that moment is kept too.
+    expect(bob.log.map((item) => item.text), contains('Bob joined'));
+    expect(bob.currentPeople, contains('Bob'));
+  });
+
   test('history reaches a viewer who joins later', () async {
     final server = await openRoom(password: 's3cret');
     server.sendHostChat('before you came');

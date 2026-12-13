@@ -91,3 +91,9 @@ Packages looked up on 2026-12-13 (pub.dev):
   in the same process with no ICE servers, arrived as decoded video within
   a few seconds (`integration_test/screen_share_test.dart`). Same machine
   only; two devices on a real network are still untried.
+- 2026-12-13: first run between two devices on a home Wi-Fi (an Android
+  phone and a Windows computer), both directions: the video connected with
+  no ICE servers. It showed a bug first: the viewer page subscribed to the
+  signalling only after its video renderer was ready, so an offer sent
+  right after joining was dropped and the video never started. The
+  client now keeps signalling until its one listener arrives.

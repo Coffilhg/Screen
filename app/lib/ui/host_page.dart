@@ -61,8 +61,11 @@ class HostPage extends StatefulWidget {
 
 class _HostPageState extends State<HostPage> {
   final _preview = RTCVideoRenderer();
-  final _items = <ChatItem>[];
-  List<String> _viewers = const [];
+  // Start from what the room already has, then follow it.
+  late final _items = <ChatItem>[...widget.server.history];
+  late List<String> _viewers = [
+    for (final viewer in widget.server.viewers) viewer.name,
+  ];
   List<String> _addresses = const [];
   final _subscriptions = <StreamSubscription<Object?>>[];
   bool _closed = false;

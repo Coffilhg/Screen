@@ -25,8 +25,14 @@ void main() {
     cleanups.clear();
   });
 
-  Future<RoomBrowser> browser() async {
-    final browser = await RoomBrowser.start(port: 0);
+  // Questions go to this machine only; port 9 is the standard "discard"
+  // port, so nobody answers unless a test says otherwise.
+  Future<RoomBrowser> browser({int askPort = 9}) async {
+    final browser = await RoomBrowser.start(
+      port: 0,
+      askPort: askPort,
+      askTargets: [InternetAddress.loopbackIPv4],
+    );
     cleanups.add(browser.stop);
     return browser;
   }
@@ -45,6 +51,7 @@ void main() {
     final announcer = await RoomAnnouncer.start(
       server.announcement,
       port: browser.port,
+      askPort: 0,
       targets: [InternetAddress.loopbackIPv4],
     );
     cleanups.add(announcer.stop);
@@ -113,6 +120,24 @@ void main() {
       ),
       isFalse,
     );
+  });
+
+  test('a room that is never broadcast is found by asking', () async {
+    // Some routers drop a device's broadcasts. The room here broadcasts to
+    // nobody, so the list can only find it by asking and being answered.
+    final server = await room('Attic');
+    final announcer = await RoomAnnouncer.start(
+      server.announcement,
+      askPort: 0,
+      targets: const [],
+    );
+    cleanups.add(announcer.stop);
+    final list = await browser(askPort: announcer.askPort!);
+    final rooms = await list.rooms
+        .firstWhere((rooms) => rooms.isNotEmpty)
+        .timeout(const Duration(seconds: 10));
+    expect(rooms.single.name, 'Attic');
+    expect(rooms.single.id, server.id);
   });
 
   test('IDs are long enough to type and read out', () {

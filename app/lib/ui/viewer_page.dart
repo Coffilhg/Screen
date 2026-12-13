@@ -49,8 +49,10 @@ class ViewerPage extends StatefulWidget {
 class _ViewerPageState extends State<ViewerPage> {
   final _renderer = RTCVideoRenderer();
   ViewerStreaming? _streaming;
-  late final List<ChatItem> _items = [...widget.client.welcome.history];
-  List<String> _people = const [];
+  // Start from what the room already said, then follow it (see
+  // RoomClient.log).
+  late final List<ChatItem> _items = [...widget.client.log];
+  late List<String> _people = widget.client.currentPeople;
   String _status = 'Waiting for the screen…';
   final _subscriptions = <StreamSubscription<Object?>>[];
   bool _leaving = false;

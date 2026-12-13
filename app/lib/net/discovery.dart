@@ -22,12 +22,16 @@
     Stars are appreciated!
 */
 
-// Finding rooms on the local network (records 0005 and 0006).
+// Finding rooms on the local network (records 0005, 0006 and 0007).
 //
-// A host shouts a small announcement once a second as a UDP "broadcast":
-// one packet that every device on the network receives. Viewers listen and
-// keep a list. Announcements carry nothing secret, and nothing in them is
-// trusted: the room's ID is computed here from the announced key.
+// Two ways at once, because some Wi-Fi routers pass broadcasts in one
+// direction only:
+// - A host shouts a small announcement once a second as a UDP "broadcast":
+//   one packet that every device on the network receives.
+// - A viewer broadcasts a short question ("any rooms here?") every two
+//   seconds, and every host answers it directly, to that viewer only.
+// Announcements carry nothing secret, and nothing in them is trusted: the
+// room's ID is computed here from the announced key.
 
 import 'dart:async';
 import 'dart:convert';
@@ -39,6 +43,12 @@ import 'room_crypto.dart';
 
 /// The UDP port announcements are sent to.
 const discoveryPort = 47820;
+
+/// The UDP port hosts listen on for "any rooms here?" questions.
+const discoveryAskPort = 47822;
+
+/// The question a viewer broadcasts. Hosts answer with their announcement.
+Map<String, Object?> _question() => {'magic': Msg.magic, 'ask': true};
 
 /// A room seen on the network.
 class FoundRoom {
@@ -91,24 +101,46 @@ class FoundRoom {
 String nameKey(String name) =>
     name.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
 
-/// Tells the network about a room, once a second, until stopped.
+/// Tells the network about a room, once a second, until stopped, and
+/// answers viewers who ask.
 class RoomAnnouncer {
-  RoomAnnouncer._(this._socket, this._announcement, this._targets);
+  RoomAnnouncer._(
+    this._socket,
+    this._questions,
+    this._announcement,
+    this._targets,
+  );
 
   /// [announcement] is read again for every packet, so changes such as the
-  /// number of viewers show up in other devices' lists.
+  /// number of viewers show up in other devices' lists. The other
+  /// parameters exist for tests.
   static Future<RoomAnnouncer> start(
     Map<String, Object?> Function() announcement, {
     int port = discoveryPort,
+    int askPort = discoveryAskPort,
     List<InternetAddress>? targets,
   }) async {
     final socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
     socket.broadcastEnabled = true;
+    RawDatagramSocket? questions;
+    try {
+      questions = await RawDatagramSocket.bind(
+        InternetAddress.anyIPv4,
+        askPort,
+        reuseAddress: true,
+      );
+    } on SocketException {
+      // Without it the room is still announced; only questions go unheard.
+    }
     final announcer = RoomAnnouncer._(
       socket,
+      questions,
       announcement,
-      targets ?? await _broadcastTargets(),
+      targets ?? await broadcastTargets(),
     );
+    questions?.listen((event) {
+      if (event == RawSocketEvent.read) announcer._answer();
+    });
     announcer._timer = Timer.periodic(
       const Duration(seconds: 1),
       (_) => announcer._send(port),
@@ -118,9 +150,13 @@ class RoomAnnouncer {
   }
 
   final RawDatagramSocket _socket;
+  final RawDatagramSocket? _questions;
   final Map<String, Object?> Function() _announcement;
   final List<InternetAddress> _targets;
   Timer? _timer;
+
+  /// The port questions are heard on, or null if it could not be opened.
+  int? get askPort => _questions?.port;
 
   void _send(int port) {
     final data = utf8.encode(jsonEncode(_announcement()));
@@ -134,48 +170,81 @@ class RoomAnnouncer {
     }
   }
 
+  /// Answers one question, straight back to the device that asked.
+  void _answer() {
+    final datagram = _questions?.receive();
+    if (datagram == null) return;
+    try {
+      final json = jsonDecode(utf8.decode(datagram.data));
+      if (json is! Map || json['magic'] != Msg.magic || json['ask'] != true) {
+        return;
+      }
+      _socket.send(
+        utf8.encode(jsonEncode(_announcement())),
+        datagram.address,
+        datagram.port,
+      );
+    } on FormatException {
+      // Not a question of ours.
+    } on SocketException {
+      // The asker is unreachable; it will ask again.
+    }
+  }
+
   void stop() {
     _timer?.cancel();
     _socket.close();
+    _questions?.close();
   }
+}
 
-  /// Where to send announcements: the "everyone" address, plus a guess at
-  /// each local network's own broadcast address. Some systems only send
-  /// 255.255.255.255 out of one network adapter, so the guesses help
-  /// computers with several. Dart does not tell us the network's size, so
-  /// the common home size (the last number varies, /24) is assumed.
-  static Future<List<InternetAddress>> _broadcastTargets() async {
-    final targets = <String>{'255.255.255.255'};
-    try {
-      final interfaces = await NetworkInterface.list(
-        type: InternetAddressType.IPv4,
-      );
-      for (final interface in interfaces) {
-        for (final address in interface.addresses) {
-          if (address.isLoopback || address.isLinkLocal) continue;
-          final parts = address.address.split('.');
-          targets.add('${parts[0]}.${parts[1]}.${parts[2]}.255');
-        }
+/// Where to broadcast: the "everyone" address, plus a guess at each local
+/// network's own broadcast address. Some systems only send 255.255.255.255
+/// out of one network adapter, so the guesses help computers with several.
+/// Dart does not tell us the network's size, so the common home size (the
+/// last number varies, /24) is assumed.
+Future<List<InternetAddress>> broadcastTargets() async {
+  final targets = <String>{'255.255.255.255'};
+  try {
+    final interfaces = await NetworkInterface.list(
+      type: InternetAddressType.IPv4,
+    );
+    for (final interface in interfaces) {
+      for (final address in interface.addresses) {
+        if (address.isLoopback || address.isLinkLocal) continue;
+        final parts = address.address.split('.');
+        targets.add('${parts[0]}.${parts[1]}.${parts[2]}.255');
       }
-    } on SocketException {
-      // Only the "everyone" address then.
     }
-    return [for (final target in targets) InternetAddress(target)];
+  } on SocketException {
+    // Only the "everyone" address then.
   }
+  return [for (final target in targets) InternetAddress(target)];
 }
 
 /// Listens for announcements and keeps the list of rooms.
 class RoomBrowser {
-  RoomBrowser._(this._socket) {
-    _socket.listen((event) {
-      if (event == RawSocketEvent.read) _read();
-    });
+  RoomBrowser._(this._socket, this._asker, this._askTargets, this._askPort) {
+    // Announcements arrive on the shared port, answers to our questions on
+    // the asking socket's own port; both are read the same way.
+    for (final socket in [_socket, _asker]) {
+      socket.listen((event) {
+        if (event == RawSocketEvent.read) _read(socket);
+      });
+    }
     _expiry = Timer.periodic(const Duration(seconds: 1), (_) => _expire());
+    _asking = Timer.periodic(const Duration(seconds: 2), (_) => _ask());
+    _ask();
   }
 
-  /// Starts listening. Throws [SocketException] if the port cannot be
-  /// opened (for example when the system's firewall refuses).
-  static Future<RoomBrowser> start({int port = discoveryPort}) async {
+  /// Starts listening and asking. Throws [SocketException] if the port
+  /// cannot be opened (for example when the system's firewall refuses).
+  /// The parameters exist for tests.
+  static Future<RoomBrowser> start({
+    int port = discoveryPort,
+    int askPort = discoveryAskPort,
+    List<InternetAddress>? askTargets,
+  }) async {
     // `reuseAddress` lets a second copy of the app on the same computer
     // listen too.
     final socket = await RawDatagramSocket.bind(
@@ -183,14 +252,25 @@ class RoomBrowser {
       port,
       reuseAddress: true,
     );
-    return RoomBrowser._(socket);
+    final asker = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+    asker.broadcastEnabled = true;
+    return RoomBrowser._(
+      socket,
+      asker,
+      askTargets ?? await broadcastTargets(),
+      askPort,
+    );
   }
 
   /// A room that stopped announcing for this long is dropped.
   static const forgetAfter = Duration(seconds: 4);
 
   final RawDatagramSocket _socket;
+  final RawDatagramSocket _asker;
+  final List<InternetAddress> _askTargets;
+  final int _askPort;
   Timer? _expiry;
+  Timer? _asking;
   final _rooms = <String, FoundRoom>{}; // by key, base64
   final _ids = <String, Future<String>>{}; // computed once per key
   final _changes = StreamController<List<FoundRoom>>.broadcast();
@@ -204,8 +284,19 @@ class RoomBrowser {
   /// The list right now.
   List<FoundRoom> get current => _sorted();
 
-  void _read() {
-    final datagram = _socket.receive();
+  void _ask() {
+    final data = utf8.encode(jsonEncode(_question()));
+    for (final target in _askTargets) {
+      try {
+        _asker.send(data, target, _askPort);
+      } on SocketException {
+        // As for announcements: one bad network must not stop the others.
+      }
+    }
+  }
+
+  void _read(RawDatagramSocket socket) {
+    final datagram = socket.receive();
     if (datagram == null) return;
     _handle(datagram.data, datagram.address.address);
   }
@@ -290,7 +381,9 @@ class RoomBrowser {
 
   void stop() {
     _expiry?.cancel();
+    _asking?.cancel();
     _socket.close();
+    _asker.close();
     _changes.close();
   }
 

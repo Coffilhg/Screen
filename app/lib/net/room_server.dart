@@ -174,6 +174,14 @@ class RoomServer {
   /// A viewer left or was lost: close their WebRTC connection.
   Stream<RoomViewer> get left => _left.stream;
 
+  /// Recent chat, oldest first (also what new viewers receive).
+  List<ChatItem> get history => List.unmodifiable(_history);
+
+  /// The viewers in the room right now.
+  List<RoomViewer> get viewers => [
+    for (final viewer in _viewers.values) viewer.info,
+  ];
+
   bool get locked => _passwordKey != null;
   int get port => _serverSocket.port;
   int get viewerCount => _viewers.length;

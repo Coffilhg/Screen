@@ -239,7 +239,20 @@ class RoomClient {
   final Welcome welcome;
   final _items = StreamController<ChatItem>.broadcast();
   final _people = StreamController<List<String>>.broadcast();
-  final _signals = StreamController<(int, Map<String, dynamic>)>.broadcast();
+  // Not "broadcast": a plain StreamController keeps every event until its
+  // one listener arrives. The host sends its video offer right after we
+  // join, often before the viewer page is ready to listen; a broadcast
+  // stream would drop it and the video would never start.
+  final _signals = StreamController<(int, Map<String, dynamic>)>();
+
+  /// Everything said in the room so far, oldest first: the history from
+  /// the welcome plus everything received since. Read it once, then follow
+  /// [items]; nothing can arrive in between, because Dart runs one piece of
+  /// code at a time.
+  late final List<ChatItem> log = [...welcome.history];
+
+  /// Everyone in the room (host first), as last heard.
+  List<String> currentPeople = const [];
   final _ended = Completer<String>();
 
   /// New chat messages, points and notices.
@@ -248,7 +261,8 @@ class RoomClient {
   /// Everyone in the room (host first), whenever it changes.
   Stream<List<String>> get people => _people.stream;
 
-  /// WebRTC signalling from the host: (message type, data). A "record"
+  /// WebRTC signalling from the host: (message type, data). Only one
+  /// listener is allowed, and it receives what arrived before it. A "record"
   /// such as `(int, Map)` is Dart's way to bundle values without a class.
   Stream<(int, Map<String, dynamic>)> get signals => _signals.stream;
 
@@ -290,11 +304,14 @@ class RoomClient {
         final packet = await _connection.receive();
         switch (packet.type) {
           case Msg.item:
-            _items.add(ChatItem.fromJson(packet.json()));
+            final item = ChatItem.fromJson(packet.json());
+            log.add(item);
+            _items.add(item);
           case Msg.people:
             final people = packet.json()['people'];
             if (people is List) {
-              _people.add(people.whereType<String>().toList());
+              currentPeople = people.whereType<String>().toList();
+              _people.add(currentPeople);
             }
           case Msg.offer || Msg.answer || Msg.candidate:
             _signals.add((packet.type, packet.json()));
@@ -318,6 +335,8 @@ class RoomClient {
     await _connection.close();
     await _items.close();
     await _people.close();
-    await _signals.close();
+    // Not awaited: a plain StreamController's close() only completes once
+    // a listener has seen the end, and there may never be one.
+    unawaited(_signals.close());
   }
 }
