@@ -22,8 +22,8 @@
     Stars are appreciated!
 */
 
-// The room's chat: messages, points and notices, a text box and quick-chat
-// buttons.
+// The pieces of a room's chat: one line, the message box with the
+// quick-chat phrases, and a plain list (used in the host's small window).
 
 import 'package:material_ui/material_ui.dart';
 
@@ -39,24 +39,71 @@ const quickPhrases = [
   'Can you repeat?',
 ];
 
-class ChatPanel extends StatefulWidget {
-  const ChatPanel({
-    super.key,
-    required this.items,
-    required this.onSend,
-    this.people = const [],
-  });
+/// One line of chat: a message, a point, or a notice.
+class ChatLine extends StatelessWidget {
+  const ChatLine(this.item, {super.key, this.light = false});
 
-  /// Everything said so far, oldest first.
-  final List<ChatItem> items;
-  final void Function(String text, {required bool quick}) onSend;
-  final List<String> people;
+  final ChatItem item;
+
+  /// White text, for lines drawn over the stream.
+  final bool light;
 
   @override
-  State<ChatPanel> createState() => _ChatPanelState();
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final style = light
+        ? const TextStyle(color: Colors.white, fontSize: 14)
+        : theme.textTheme.bodyMedium;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: switch (item.kind) {
+        ChatKind.notice => Text(
+          item.text,
+          style: light ? style : theme.textTheme.bodySmall,
+        ),
+        ChatKind.point => Text.rich(
+          TextSpan(
+            style: style,
+            children: [
+              const WidgetSpan(
+                child: Icon(Icons.ads_click, size: 16, color: Colors.amber),
+              ),
+              TextSpan(
+                text:
+                    ' ${item.from} pointed'
+                    '${item.text.isEmpty ? '' : ': ${item.text}'}',
+              ),
+            ],
+          ),
+        ),
+        ChatKind.chat => Text.rich(
+          TextSpan(
+            style: style,
+            children: [
+              TextSpan(
+                text: '${item.from}: ',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              TextSpan(text: item.text),
+            ],
+          ),
+        ),
+      },
+    );
+  }
 }
 
-class _ChatPanelState extends State<ChatPanel> {
+/// The quick-chat phrases and a box to type a message.
+class MessageBox extends StatefulWidget {
+  const MessageBox({super.key, required this.onSend});
+
+  final void Function(String text, {required bool quick}) onSend;
+
+  @override
+  State<MessageBox> createState() => _MessageBoxState();
+}
+
+class _MessageBoxState extends State<MessageBox> {
   final _text = TextEditingController();
 
   @override
@@ -74,122 +121,60 @@ class _ChatPanelState extends State<ChatPanel> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    // Newest at the bottom: the list is drawn reversed so it stays scrolled
-    // to the newest message by itself.
-    final items = widget.items.reversed.toList();
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (widget.people.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-            child: Text(
-              'In the room: ${widget.people.join(', ')}',
-              style: theme.textTheme.bodySmall,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final phrase in quickPhrases)
+              ActionChip(
+                label: Text(phrase),
+                onPressed: () => widget.onSend(phrase, quick: true),
+              ),
+          ],
+        ),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _text,
+                maxLength: 500,
+                decoration: const InputDecoration(
+                  hintText: 'Message',
+                  counterText: '',
+                ),
+                onSubmitted: (_) => _send(),
+              ),
             ),
-          ),
-        Expanded(
-          child: ListView.builder(
-            reverse: true,
-            padding: const EdgeInsets.all(8),
-            itemCount: items.length,
-            itemBuilder: (context, index) => _Line(items[index]),
-          ),
-        ),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: Row(
-            children: [
-              for (final phrase in quickPhrases)
-                Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: ActionChip(
-                    label: Text(phrase),
-                    onPressed: () => widget.onSend(phrase, quick: true),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.all(8),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _text,
-                  maxLength: 500,
-                  decoration: const InputDecoration(
-                    hintText: 'Message',
-                    counterText: '',
-                    isDense: true,
-                  ),
-                  onSubmitted: (_) => _send(),
-                ),
-              ),
-              IconButton(
-                tooltip: 'Send',
-                icon: const Icon(Icons.send),
-                onPressed: _send,
-              ),
-            ],
-          ),
+            IconButton(
+              tooltip: 'Send',
+              icon: const Icon(Icons.send),
+              onPressed: _send,
+            ),
+          ],
         ),
       ],
     );
   }
 }
 
-class _Line extends StatelessWidget {
-  const _Line(this.item);
-  final ChatItem item;
+/// The chat as a list, newest at the bottom (the host's small window).
+class ChatList extends StatelessWidget {
+  const ChatList({super.key, required this.items});
+
+  final List<ChatItem> items;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return switch (item.kind) {
-      ChatKind.notice => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        child: Text(
-          item.text,
-          textAlign: TextAlign.center,
-          style: theme.textTheme.bodySmall,
-        ),
-      ),
-      ChatKind.point => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        child: Text.rich(
-          TextSpan(
-            children: [
-              const WidgetSpan(
-                child: Icon(Icons.ads_click, size: 16, color: Colors.amber),
-              ),
-              TextSpan(
-                text:
-                    ' ${item.from} pointed'
-                    '${item.text.isEmpty ? '' : ': ${item.text}'}',
-              ),
-            ],
-          ),
-        ),
-      ),
-      ChatKind.chat => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 2),
-        child: Text.rich(
-          TextSpan(
-            children: [
-              TextSpan(
-                text: '${item.from}: ',
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-              TextSpan(text: item.text),
-            ],
-          ),
-        ),
-      ),
-    };
+    final newestFirst = items.reversed.toList();
+    // Drawn reversed so it stays at the newest line by itself.
+    return ListView.builder(
+      reverse: true,
+      padding: const EdgeInsets.all(8),
+      itemCount: newestFirst.length,
+      itemBuilder: (context, index) => ChatLine(newestFirst[index]),
+    );
   }
 }

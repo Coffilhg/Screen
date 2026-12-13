@@ -25,12 +25,10 @@
 // Hosting: before the room opens (name, password, which screen), and the
 // steps that open it.
 
-import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../net/discovery.dart';
-import '../net/room_server.dart';
-import '../stream/host_streaming.dart';
+import '../stream/host_session.dart';
 import '../stream/screen_capture.dart';
 import 'host_page.dart';
 import 'password_field.dart';
@@ -93,41 +91,30 @@ class _HostSetupPageState extends State<HostSetupPage> {
     }
 
     setState(() => _busy = 'Starting to capture the screen…');
-    MediaStream stream;
+    final HostSession session;
     try {
-      stream = await ScreenCapture.start(screen: _screen);
-    } on CaptureException catch (error) {
-      setState(() => _busy = null);
-      return _tell(error.message);
-    }
-
-    setState(() => _busy = 'Opening the room…');
-    try {
-      final server = await RoomServer.open(
+      session = await HostSession.start(
         roomName: name,
         hostName: widget.hostName,
         password: _password.text,
+        screen: _screen,
+        screenIndex: _screen == null ? 0 : _screens.indexOf(_screen!),
       );
-      final announcer = await RoomAnnouncer.start(server.announcement);
-      final streaming = HostStreaming(server, stream);
-      if (!mounted) return;
-      await Navigator.pushReplacement(
-        context,
-        MaterialPageRoute<void>(
-          builder: (_) => HostPage(
-            server: server,
-            announcer: announcer,
-            stream: stream,
-            streaming: streaming,
-          ),
-        ),
-      );
+    } on CaptureException catch (error) {
+      if (mounted) setState(() => _busy = null);
+      return _tell(error.message);
     } catch (error) {
-      await ScreenCapture.stop(stream);
-      if (!mounted) return;
-      setState(() => _busy = null);
-      _tell('The room could not be opened: $error');
+      if (mounted) setState(() => _busy = null);
+      return _tell('The room could not be opened: $error');
     }
+    if (!mounted) {
+      await session.close();
+      return;
+    }
+    await Navigator.pushReplacement(
+      context,
+      MaterialPageRoute<void>(builder: (_) => HostPage(session: session)),
+    );
   }
 
   Future<bool> _confirmOpenRoom() async {

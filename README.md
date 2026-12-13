@@ -12,6 +12,19 @@ about what is on it.
 - **Share a screen** with everyone in a room on the same local network. No
   internet, no account, no server in between. The screen travels as video
   (WebRTC).
+- **Just the stream:** a room shows the shared screen as large as it fits,
+  in its own shape. Hold the screen (or press M, or right-click, on a
+  computer) for the menu: chat, quick chat, turning the stream, the small
+  window, leaving.
+- **Turn the stream** with two fingers or the menu's buttons, on your own
+  device only, for example to fill an upright phone with a wide screen.
+- **Point with a message:** tap a spot on the shared screen and a marker
+  with your message appears there for everyone. With **"Show points live"**
+  the host sees the markers over everything on their screen, outside
+  Screen too (Android asks for permission to display over other apps).
+- **Small window** (picture-in-picture): viewers keep watching, turned as
+  they like; hosts keep the chat in view. Also from the notification. On
+  Windows the window shrinks into a corner, on top of the others.
 - **Find rooms** on the network automatically, or join by typing the host's
   address.
 - **Room IDs:** every room has an ID such as `KQWT-PMZA`, made from the
@@ -22,16 +35,14 @@ about what is on it.
   password, a bar shows roughly how hard it is to guess. Rooms without a
   password work too: anyone on the network can join them, but someone who
   only listens on the network still cannot read them.
-- **Chat** inside a room, with quick-chat buttons.
-- **Point with a message:** tap a spot on the shared screen and a marker
-  with your message appears at that spot for everyone watching, and in the
-  host's preview. (Markers on top of the host's real screen are not built
-  yet.)
+- **Phones that lock:** a sharing phone keeps its screen on. If it is
+  locked anyway, Android ends the sharing; viewers are told, and one tap
+  after unlocking shares again in the same room.
 
 | System | Share | Watch | Tried so far |
 |---|---|---|---|
-| Android (Samsung phones first) | Yes | Yes | Sharing and watching with a Windows computer on one Wi-Fi work |
-| Windows | Yes | Yes | Sharing and watching with an Android phone on one Wi-Fi work |
+| Android (Samsung phones first) | Yes | Yes | Two phones (Android 16 and 12) with a Windows computer on one Wi-Fi |
+| Windows | Yes | Yes | With those phones |
 | Linux, macOS | Yes | Yes | Not built yet |
 | iOS | Not yet | Join by address only | Not built yet |
 

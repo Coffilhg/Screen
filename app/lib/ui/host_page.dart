@@ -22,71 +22,84 @@
     Stars are appreciated!
 */
 
-// Hosting a room: its name, ID and address, a preview of what is shared
-// with the points people make, and the chat.
+// Hosting a room (record 0008): the room's name, ID and who is watching,
+// with the latest chat and points over it. Hold the screen (right-click or
+// M on a computer, Back on Android) for the menu: the address, chat, "Show
+// points live", the small window, stopping.
+//
+// The host's own screen is not shown here: on the device being shared, a
+// picture of the screen contains itself, endlessly (seen on a phone, a
+// "hall of mirrors" that looked frozen), and the real screen is right
+// there anyway.
+//
+// In the small window (picture-in-picture) a host sees the chat instead:
+// their own screen is right there anyway.
 
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../net/chat_item.dart';
-import '../net/discovery.dart';
 import '../net/room_crypto.dart';
-import '../net/room_server.dart';
-import '../stream/host_streaming.dart';
+import '../platform/android_bridge.dart';
+import '../platform/features.dart';
+import '../stream/host_session.dart';
 import '../stream/screen_capture.dart';
 import 'chat_panel.dart';
-import 'screen_view.dart';
-import 'split_layout.dart';
+import 'pip_frame.dart';
+import 'room_menu.dart';
+import 'room_view.dart';
+import 'stream_stage.dart';
+import 'turning.dart';
 
 class HostPage extends StatefulWidget {
-  const HostPage({
-    super.key,
-    required this.server,
-    required this.announcer,
-    required this.stream,
-    required this.streaming,
-  });
+  const HostPage({super.key, required this.session});
 
-  final RoomServer server;
-  final RoomAnnouncer announcer;
-  final MediaStream stream;
-  final HostStreaming streaming;
+  final HostSession session;
 
   @override
   State<HostPage> createState() => _HostPageState();
 }
 
-class _HostPageState extends State<HostPage> {
-  final _preview = RTCVideoRenderer();
-  // Start from what the room already has, then follow it.
-  late final _items = <ChatItem>[...widget.server.history];
-  late List<String> _viewers = [
-    for (final viewer in widget.server.viewers) viewer.name,
-  ];
-  List<String> _addresses = const [];
-  final _subscriptions = <StreamSubscription<Object?>>[];
-  bool _closed = false;
+class _HostPageState extends State<HostPage>
+    with TickerProviderStateMixin, WidgetsBindingObserver {
+  late final _turner = Turner(this);
 
-  RoomServer get _server => widget.server;
+  // Keeps the page's view (its hint, chat lines) when the window shrinks
+  // into the small window and back.
+  final _stageKey = GlobalKey();
+  late final RoomView _room;
+  StreamSubscription<String>? _actions;
+  List<String> _addresses = const [];
+  bool _pipSupported = false;
+  bool _waitingForPermission = false;
+
+  HostSession get _session => widget.session;
+  String get _hostLabel => '${_session.server.hostName} (host)';
 
   @override
   void initState() {
     super.initState();
-    _preview.initialize().then((_) {
-      if (mounted) setState(() => _preview.srcObject = widget.stream);
+    final server = _session.server;
+    _room = RoomView(
+      name: server.roomName,
+      id: server.id,
+      locked: server.locked,
+      items: server.history,
+      people: [_hostLabel, for (final viewer in server.viewers) viewer.name],
+      newItems: server.items,
+      newPeople: server.people.map(
+        (viewers) => [_hostLabel, for (final viewer in viewers) viewer.name],
+      ),
+      send: (text, {required quick}) => server.sendHostChat(text, quick: quick),
+    );
+    _actions = AndroidBridge.notificationActions.listen((action) {
+      if (action == 'pip') _pip();
     });
-    _subscriptions
-      ..add(_server.items.listen((item) => setState(() => _items.add(item))))
-      ..add(
-        _server.people.listen(
-          (viewers) => setState(
-            () => _viewers = [for (final viewer in viewers) viewer.name],
-          ),
-        ),
-      );
+    WidgetsBinding.instance.addObserver(this);
+    PictureInPicture.supported().then((supported) {
+      if (mounted) setState(() => _pipSupported = supported);
+    });
     _findAddresses();
   }
 
@@ -103,24 +116,68 @@ class _HostPageState extends State<HostPage> {
     if (mounted) setState(() => _addresses = addresses);
   }
 
-  Future<void> _stop() async {
-    if (_closed) return;
-    _closed = true;
-    for (final subscription in _subscriptions) {
-      await subscription.cancel();
+  // Coming back from Android's "Display over other apps" page.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _waitingForPermission) {
+      _waitingForPermission = false;
+      _setLivePoints(true, askAgain: false);
     }
-    widget.announcer.stop();
-    await widget.streaming.close();
-    await _server.close();
-    await ScreenCapture.stop(widget.stream);
   }
 
-  @override
-  void dispose() {
-    _stop();
-    _preview.dispose();
-    super.dispose();
+  Future<void> _setLivePoints(bool on, {bool askAgain = true}) async {
+    final block = await _session.setLivePoints(on);
+    if (!mounted || block == null) return;
+    if (block == LivePointsBlock.unsupported) {
+      _tell('Showing points over other windows is not available here yet.');
+      return;
+    }
+    if (!askAgain) {
+      _tell(
+        'Points stay inside Screen: drawing over other apps is not allowed.',
+      );
+      return;
+    }
+    final go = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Allow Screen over other apps?'),
+        content: const Text(
+          'To draw the points people make on top of whatever you share, '
+          'Android needs your permission to "display over other apps". '
+          'Turn it on for Screen on the next page, then come back.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Not now'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Open the setting'),
+          ),
+        ],
+      ),
+    );
+    if (go != true) return;
+    _waitingForPermission = true;
+    await LivePoints.requestPermission();
   }
+
+  Future<void> _resume() async {
+    try {
+      await _session.resume();
+    } on CaptureException catch (error) {
+      if (mounted) _tell(error.message);
+    }
+  }
+
+  /// The small window, upright: it shows the chat.
+  void _pip() => PictureInPicture.enter(3 / 4);
+
+  void _tell(String message) =>
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
 
   Future<void> _confirmStop() async {
     final stop = await showDialog<bool>(
@@ -143,95 +200,219 @@ class _HostPageState extends State<HostPage> {
     if (stop == true && mounted) Navigator.pop(context);
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final info = Padding(
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Text('Room ID ', style: theme.textTheme.titleMedium),
-              SelectableText(
-                RoomCrypto.formatId(_server.id),
-                style: theme.textTheme.headlineSmall?.copyWith(
-                  fontFamily: 'monospace',
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
+  void _menu() {
+    showRoomMenu(
+      context,
+      room: _room,
+      turner: _turner,
+      onPip: _pipSupported ? _pip : null,
+      pipLabel: 'Chat in a small window',
+      turning: false,
+      controls: (context) => [
+        if (_addresses.isNotEmpty)
+          SelectableText(
+            'To join by address: ${_addresses.join(' or ')}, '
+            'port ${_session.server.port}',
+            style: Theme.of(context).textTheme.bodySmall,
           ),
-          Text(
-            'People joining can check this ID to be sure it is your room.',
-            style: theme.textTheme.bodySmall,
+        if (!_session.server.locked)
+          const Text(
+            'No password: anyone on this network can watch.',
+            style: TextStyle(color: Colors.orange),
           ),
-          const SizedBox(height: 4),
-          Text(
-            _server.locked
-                ? 'Password protected.'
-                : 'No password: anyone on this network can watch.',
-            style: TextStyle(color: _server.locked ? null : Colors.orange),
-          ),
-          if (_addresses.isNotEmpty)
-            SelectableText(
-              'Address: ${_addresses.join(' or ')}, port ${_server.port}',
-              style: theme.textTheme.bodySmall,
+        ValueListenableBuilder<bool>(
+          valueListenable: _session.livePoints,
+          builder: (context, on, _) => SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Show points live'),
+            subtitle: Text(
+              LivePoints.supported
+                  ? 'Draws the points people make over everything on your '
+                        'screen, also outside Screen.'
+                  : 'Not available on this system yet; points show here '
+                        'and in the chat.',
             ),
-          const SizedBox(height: 4),
-          Text(
-            _viewers.isEmpty
-                ? 'Nobody has joined yet.'
-                : 'Watching: ${_viewers.join(', ')}',
-          ),
-        ],
-      ),
-    );
-    final main = Column(
-      children: [
-        info,
-        Expanded(
-          child: ScreenView(
-            renderer: _preview,
-            points: _server.items,
-            placeholder: 'Starting…',
+            value: on,
+            onChanged: LivePoints.supported ? _setLivePoints : null,
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.all(4),
-          child: Text(
-            'What you share, with the points people make. Points also '
-            'appear in the chat.',
-            style: theme.textTheme.bodySmall,
+        Align(
+          alignment: Alignment.centerLeft,
+          child: FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
+            ),
+            onPressed: () {
+              Navigator.pop(context); // the menu
+              _confirmStop();
+            },
+            icon: const Icon(Icons.stop_screen_share),
+            label: const Text('Stop sharing'),
           ),
         ),
       ],
     );
-    final chat = ChatPanel(
-      items: _items,
-      onSend: (text, {required quick}) =>
-          _server.sendHostChat(text, quick: quick),
-    );
-    // `PopScope` catches the back button so the room is not closed by
-    // accident.
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _confirmStop();
-      },
-      child: Scaffold(
-        appBar: AppBar(
-          title: Text(_server.roomName),
-          actions: [
-            TextButton.icon(
-              onPressed: _confirmStop,
-              icon: const Icon(Icons.stop_screen_share),
-              label: const Text('Stop'),
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _actions?.cancel();
+    PictureInPicture.exit();
+    _session.close();
+    _turner.dispose();
+    _room.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: PictureInPicture.active,
+      builder: (context, small, _) {
+        if (small) {
+          return PipFrame(
+            child: Theme(
+              data: ThemeData(
+                colorSchemeSeed: Colors.teal,
+                brightness: Brightness.dark,
+              ),
+              child: Material(
+                child: ListenableBuilder(
+                  listenable: _room,
+                  builder: (context, _) => ChatList(items: _room.items),
+                ),
+              ),
             ),
-          ],
-        ),
-        body: SplitLayout(main: main, side: chat),
+          );
+        }
+        return PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) _menu();
+          },
+          child: Scaffold(
+            backgroundColor: Colors.black,
+            body: Stack(
+              fit: StackFit.expand,
+              children: [
+                StreamStage(
+                  key: _stageKey,
+                  renderer: null,
+                  hintFor: 'chat, showing points live, stopping',
+                  turner: _turner,
+                  points: _session.server.items,
+                  onMenu: _menu,
+                  instead: _Sharing(room: _room),
+                ),
+                _ResumeBanner(session: _session, onResume: _resume),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// After the lock screen ended the capture (record 0009): what happened and
+/// a button to share again.
+class _ResumeBanner extends StatelessWidget {
+  const _ResumeBanner({required this.session, required this.onResume});
+
+  final HostSession session;
+  final VoidCallback onResume;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: session.needsResume,
+      builder: (context, needed, _) => !needed
+          ? const SizedBox.shrink()
+          : Align(
+              alignment: Alignment.topCenter,
+              child: SafeArea(
+                child: Card(
+                  margin: const EdgeInsets.all(12),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Text(
+                          'Sharing stopped when your phone locked: Android '
+                          'ends screen sharing on the lock screen. The room '
+                          'is still open.',
+                          textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: 8),
+                        FilledButton.icon(
+                          onPressed: onResume,
+                          icon: const Icon(Icons.screen_share),
+                          label: const Text('Share again'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+    );
+  }
+}
+
+/// What the host sees in place of their own screen.
+class _Sharing extends StatelessWidget {
+  const _Sharing({required this.room});
+
+  final RoomView room;
+
+  @override
+  Widget build(BuildContext context) {
+    const light = TextStyle(color: Colors.white70);
+    return Center(
+      child: ListenableBuilder(
+        listenable: room,
+        builder: (context, _) {
+          final watching = room.people.skip(1).toList();
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.screen_share, color: Colors.white54, size: 48),
+              const SizedBox(height: 12),
+              Text(
+                'Sharing your screen in "${room.name}"',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white, fontSize: 18),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Room ID ${RoomCrypto.formatId(room.id)}',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 22,
+                  fontFamily: 'monospace',
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                watching.isEmpty
+                    ? 'Nobody is watching yet.'
+                    : 'Watching: ${watching.join(', ')}',
+                style: light,
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                'Go to whatever you want to show. Points and chat appear '
+                'here, and with "Show points live" also over other apps.',
+                textAlign: TextAlign.center,
+                style: light,
+              ),
+            ],
+          );
+        },
       ),
     );
   }

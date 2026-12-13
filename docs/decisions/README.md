@@ -13,6 +13,9 @@ is that nobody (including us, later) has to rediscover a dead end.
 | [0005](0005-webrtc-screen-and-room-channel.md) | The screen travels as WebRTC video; the room channel carries everything else | Accepted; handshake extended by 0006 |
 | [0006](0006-room-identity-and-open-rooms.md) | Every room has a key and an ID; open rooms stay, with a nudge towards a password | Accepted |
 | [0007](0007-finding-rooms-ask-and-answer.md) | Finding rooms: broadcasts plus ask-and-answer | Accepted |
+| [0008](0008-stream-fills-the-screen.md) | The stream fills the screen; everything else is in the in-feed menu | Accepted |
+| [0009](0009-screen-off-and-lock.md) | When the host's phone screen turns off or locks | Accepted |
+| [0010](0010-show-points-live.md) | "Show points live": points drawn over everything on the host's screen | Accepted |
 
 ## Adding or changing a decision
 

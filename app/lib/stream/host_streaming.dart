@@ -51,7 +51,7 @@ class HostStreaming {
   }
 
   final RoomServer _server;
-  final MediaStream _stream;
+  MediaStream _stream;
   late final List<StreamSubscription<Object?>> _subscriptions;
   final _connections = <String, _Peer>{};
 
@@ -61,7 +61,7 @@ class HostStreaming {
       final peer = _Peer(connection);
       _connections[viewerId] = peer;
       for (final track in _stream.getTracks()) {
-        await connection.addTrack(track, _stream);
+        peer.senders.add(await connection.addTrack(track, _stream));
       }
       // Network routes found by WebRTC go to the viewer as they turn up.
       connection.onIceCandidate = (candidate) {
@@ -111,6 +111,36 @@ class HostStreaming {
     await peer?.connection.close();
   }
 
+  /// Swaps in a new capture (after the lock screen ended the old one,
+  /// record 0009). Each viewer's connection keeps going; only the picture
+  /// it carries changes, so nobody has to join again.
+  Future<void> replaceStream(MediaStream stream) async {
+    _stream = stream;
+    final video = stream.getVideoTracks().firstOrNull;
+    for (final peer in _connections.values) {
+      for (final sender in peer.senders) {
+        if (sender.track?.kind == 'video' || sender.track == null) {
+          await sender.replaceTrack(video);
+        }
+      }
+    }
+  }
+
+  /// How many frames have been encoded for the first viewer, or null with
+  /// nobody watching. A number that stops growing while the screen
+  /// changes means the capture has ended.
+  Future<int?> framesEncoded() async {
+    final peer = _connections.values.firstOrNull;
+    if (peer == null) return null;
+    for (final report in await peer.connection.getStats()) {
+      if (report.type == 'outbound-rtp' && report.values['kind'] == 'video') {
+        final frames = report.values['framesEncoded'];
+        if (frames is num) return frames.toInt();
+      }
+    }
+    return null;
+  }
+
   Future<void> close() async {
     for (final subscription in _subscriptions) {
       await subscription.cancel();
@@ -126,6 +156,7 @@ class HostStreaming {
 class _Peer {
   _Peer(this.connection);
   final RTCPeerConnection connection;
+  final senders = <RTCRtpSender>[];
   final _early = <RTCIceCandidate>[];
   bool _ready = false;
 

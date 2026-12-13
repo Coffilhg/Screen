@@ -71,7 +71,14 @@ abstract final class ScreenCapture {
 
   /// Starts capturing. On a computer pass the chosen [screen] (or null for
   /// the first). Throws [CaptureException] if it cannot start.
-  static Future<MediaStream> start({ScreenChoice? screen}) async {
+  ///
+  /// [keepService]: a capture is already running (or just ended) and this
+  /// one replaces it; a refusal must not stop the visible service, which
+  /// the room still needs.
+  static Future<MediaStream> start({
+    ScreenChoice? screen,
+    bool keepService = false,
+  }) async {
     if (!supported) {
       throw const CaptureException(
         'This device can watch rooms but cannot share its screen yet.',
@@ -106,20 +113,24 @@ abstract final class ScreenCapture {
         'audio': false,
       });
     } on CaptureException {
-      await AndroidBridge.stopCaptureService();
+      if (!keepService) await AndroidBridge.stopCaptureService();
       rethrow;
     } catch (error) {
-      await AndroidBridge.stopCaptureService();
+      if (!keepService) await AndroidBridge.stopCaptureService();
       throw CaptureException('The screen could not be captured: $error');
     }
   }
 
-  /// Stops capturing and, on Android, the visible service.
-  static Future<void> stop(MediaStream stream) async {
+  /// Stops capturing and, on Android, the visible service, unless
+  /// [keepService] (a new capture is about to replace this one).
+  static Future<void> stop(
+    MediaStream stream, {
+    bool keepService = false,
+  }) async {
     for (final track in stream.getTracks()) {
       await track.stop();
     }
     await stream.dispose();
-    await AndroidBridge.stopCaptureService();
+    if (!keepService) await AndroidBridge.stopCaptureService();
   }
 }

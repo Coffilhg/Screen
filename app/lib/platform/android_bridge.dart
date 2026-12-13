@@ -22,28 +22,99 @@
     Stars are appreciated!
 */
 
-// Calls into the Android-only code in MainActivity.kt. On other systems
-// every call does nothing.
+// Calls into the Android-only code in MainActivity.kt, and what Android
+// tells the app. On other systems every call does nothing.
 
+import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 abstract final class AndroidBridge {
   static const _channel = MethodChannel('screen/android');
+  static bool _listening = false;
+  static final _screenEvents = StreamController<String>.broadcast();
+  static final _notificationActions = StreamController<String>.broadcast();
+
+  /// Whether the app is shown in Android's picture-in-picture window.
+  static final pipActive = ValueNotifier<bool>(false);
+
+  /// "screenOff" and "unlocked" while sharing (record 0009).
+  static Stream<String> get screenEvents {
+    _listen();
+    return _screenEvents.stream;
+  }
+
+  /// "pip" or "resume", from a notification's button (records 0008, 0009).
+  static Stream<String> get notificationActions {
+    _listen();
+    return _notificationActions.stream;
+  }
+
+  /// Starts receiving calls from the Android side. Safe to call often.
+  static void _listen() {
+    if (_listening || !Platform.isAndroid) return;
+    _listening = true;
+    _channel.setMethodCallHandler((call) async {
+      switch (call.method) {
+        case 'screenEvent':
+          _screenEvents.add(call.arguments as String);
+        case 'notificationAction':
+          _notificationActions.add(call.arguments as String);
+        case 'pipChanged':
+          pipActive.value = call.arguments == true;
+      }
+    });
+  }
+
+  static Future<T?> _call<T>(String method, [Object? arguments]) async {
+    if (!Platform.isAndroid) return null;
+    _listen();
+    return _channel.invokeMethod<T>(method, arguments);
+  }
 
   /// Starts the visible "sharing your screen" service. Returns once it is
   /// running; Android 14 and later refuse to capture before that.
-  static Future<void> startCaptureService() async {
-    if (Platform.isAndroid) await _channel.invokeMethod('startCaptureService');
-  }
+  static Future<void> startCaptureService() => _call('startCaptureService');
 
-  static Future<void> stopCaptureService() async {
-    if (Platform.isAndroid) await _channel.invokeMethod('stopCaptureService');
-  }
+  static Future<void> stopCaptureService() => _call('stopCaptureService');
 
   /// Asks the Wi-Fi to deliver broadcast packets (room announcements).
-  static Future<void> setMulticastLock(bool on) async {
-    if (Platform.isAndroid) await _channel.invokeMethod('setMulticastLock', on);
-  }
+  static Future<void> setMulticastLock(bool on) =>
+      _call('setMulticastLock', on);
+
+  /// After the lock screen ended the capture: brings Screen forward to ask
+  /// again, or shows a notification that does (record 0009).
+  static Future<void> askToResume() => _call('askToResume');
+
+  /// The "In the room" notification with its picture-in-picture button.
+  static Future<void> showWatching(String room) => _call('showWatching', room);
+  static Future<void> hideWatching() => _call('hideWatching');
+
+  /// Keeps the screen on while Screen is in front (watching a room).
+  static Future<void> keepScreenOn(bool on) => _call('keepScreenOn', on);
+
+  /// Android's version number for programs ("API level"), 0 elsewhere.
+  static Future<int> sdkInt() async => await _call<int>('sdkInt') ?? 0;
+
+  static Future<bool> pipSupported() async =>
+      await _call<bool>('pipSupported') ?? false;
+
+  /// Opens the picture-in-picture window with the shape [width]:[height].
+  static Future<bool> enterPip(int width, int height) async =>
+      await _call<bool>('enterPip', {'width': width, 'height': height}) ??
+      false;
+
+  static Future<bool> overlayAllowed() async =>
+      await _call<bool>('overlayAllowed') ?? false;
+
+  /// Opens Android's "Display over other apps" page for Screen.
+  static Future<void> requestOverlay() => _call('requestOverlay');
+
+  static Future<bool> overlayShow() async =>
+      await _call<bool>('overlayShow') ?? false;
+  static Future<void> overlayHide() => _call('overlayHide');
+  static Future<void> overlayPoint(double x, double y, String label) =>
+      _call('overlayPoint', {'x': x, 'y': y, 'label': label});
 }

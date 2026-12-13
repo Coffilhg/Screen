@@ -118,6 +118,21 @@ class ViewerStreaming {
     });
   }
 
+  /// How many video frames have been decoded so far (0 before the video
+  /// starts). For diagnostics: a number that stops growing is a frozen
+  /// picture.
+  Future<int> framesDecoded() async {
+    final connection = _connection;
+    if (connection == null) return 0;
+    for (final report in await connection.getStats()) {
+      if (report.type == 'inbound-rtp' && report.values['kind'] == 'video') {
+        final frames = report.values['framesDecoded'];
+        if (frames is num) return frames.toInt();
+      }
+    }
+    return 0;
+  }
+
   void _report(String text) {
     if (!_state.isClosed) _state.add(text);
   }

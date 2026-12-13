@@ -22,37 +22,46 @@
     Stars are appreciated!
 */
 
+// The frame around a page shown in picture-in-picture. On Android the
+// system draws the window's buttons; on a computer the app's own small
+// window gets a button (and the Escape key) to grow back.
+
+import 'dart:io';
+
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Screen and chat side by side on wide windows, one above the other on
-/// phones held upright.
-class SplitLayout extends StatelessWidget {
-  const SplitLayout({super.key, required this.main, required this.side});
+import '../platform/features.dart';
 
-  final Widget main;
-  final Widget side;
+class PipFrame extends StatelessWidget {
+  const PipFrame({super.key, required this.child});
+
+  final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (constraints.maxWidth >= 800) {
-          return Row(
-            children: [
-              Expanded(flex: 3, child: main),
-              const VerticalDivider(width: 1),
-              SizedBox(width: 340, child: side),
-            ],
-          );
-        }
-        return Column(
-          children: [
-            Expanded(flex: 3, child: main),
-            const Divider(height: 1),
-            Expanded(flex: 2, child: side),
-          ],
-        );
+    if (!Platform.isWindows) return Material(color: Colors.black, child: child);
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): PictureInPicture.exit,
       },
+      child: Material(
+        color: Colors.black,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            child,
+            Align(
+              alignment: Alignment.topRight,
+              child: IconButton.filledTonal(
+                tooltip: 'Back to the full window (Esc)',
+                icon: const Icon(Icons.open_in_full),
+                onPressed: PictureInPicture.exit,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

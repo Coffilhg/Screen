@@ -25,47 +25,186 @@
 package io.github.coffilhg.screen
 
 import android.Manifest
+import android.app.PictureInPictureParams
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
+import android.provider.Settings
+import android.util.Rational
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 // The Android side of the app. Flutter draws everything inside this one
-// activity; the few Android-only jobs are done here and called from Dart
-// through a "method channel" (lib/platform/android_bridge.dart).
+// activity; the Android-only jobs are done here and called from Dart
+// through a "method channel" (lib/platform/android_bridge.dart):
+// - the capture service and its screen events (records 0005, 0009);
+// - the multicast lock, so room announcements arrive (record 0007);
+// - picture-in-picture and the notifications that open it (record 0008);
+// - the points drawn over other apps (record 0010).
 class MainActivity : FlutterActivity() {
     // Wi-Fi drivers often drop broadcast packets to save battery. Holding a
     // multicast lock asks them to deliver them, so rooms can be found.
     private var multicastLock: WifiManager.MulticastLock? = null
+    private var channel: MethodChannel? = null
+
+    // A notification's request, held until the activity is fully in front:
+    // Android refuses picture-in-picture before that (seen on a phone, the
+    // request arrived first and was refused).
+    private var pendingAction: String? = null
+    private val overlay by lazy { PointsOverlay(applicationContext) }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "screen/android")
-            .setMethodCallHandler { call, result ->
-                when (call.method) {
-                    "startCaptureService" -> {
-                        askForNotifications()
-                        // Answers Dart only once the service is running.
-                        ScreenCaptureService.start(this) { result.success(null) }
-                    }
-                    "stopCaptureService" -> {
-                        ScreenCaptureService.stop(this)
-                        result.success(null)
-                    }
-                    "setMulticastLock" -> {
-                        setMulticastLock(call.arguments == true)
-                        result.success(null)
-                    }
-                    else -> result.notImplemented()
+        val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "screen/android")
+        this.channel = channel
+        ScreenCaptureService.events = { name -> channel.invokeMethod("screenEvent", name) }
+        channel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "startCaptureService" -> {
+                    askForNotifications()
+                    // Answers Dart only once the service is running.
+                    ScreenCaptureService.start(this) { result.success(null) }
                 }
+                "stopCaptureService" -> {
+                    ScreenCaptureService.stop(this)
+                    Notifications.cancel(this, Notifications.RESUME_ID)
+                    result.success(null)
+                }
+                "setMulticastLock" -> {
+                    setMulticastLock(call.arguments == true)
+                    result.success(null)
+                }
+                "askToResume" -> {
+                    askToResume()
+                    result.success(null)
+                }
+                "showWatching" -> {
+                    askForNotifications()
+                    Notifications.showWatching(this, call.arguments as String)
+                    result.success(null)
+                }
+                "hideWatching" -> {
+                    Notifications.cancel(this, Notifications.WATCHING_ID)
+                    result.success(null)
+                }
+                "keepScreenOn" -> {
+                    if (call.arguments == true) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
+                    result.success(null)
+                }
+                "sdkInt" -> result.success(Build.VERSION.SDK_INT)
+                "pipSupported" -> result.success(pipSupported())
+                "enterPip" -> {
+                    val width = call.argument<Int>("width") ?: 16
+                    val height = call.argument<Int>("height") ?: 9
+                    result.success(enterPip(width, height))
+                }
+                "overlayAllowed" -> result.success(overlay.allowed())
+                "requestOverlay" -> {
+                    // Only the user can allow it, on Android's own page.
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        startActivity(
+                            Intent(
+                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                Uri.parse("package:$packageName"),
+                            ),
+                        )
+                    }
+                    result.success(null)
+                }
+                "overlayShow" -> {
+                    overlay.show()
+                    result.success(overlay.allowed())
+                }
+                "overlayHide" -> {
+                    overlay.hide()
+                    result.success(null)
+                }
+                "overlayPoint" -> {
+                    overlay.point(
+                        call.argument<Double>("x") ?: 0.0,
+                        call.argument<Double>("y") ?: 0.0,
+                        call.argument<String>("label") ?: "",
+                    )
+                    result.success(null)
+                }
+                else -> result.notImplemented()
             }
+        }
+        handle(intent)
+    }
+
+    // A notification's button opened (or re-opened) the app.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handle(intent)
+    }
+
+    private fun handle(intent: Intent?) {
+        val action = when (intent?.action) {
+            Notifications.ACTION_PIP -> "pip"
+            Notifications.ACTION_RESUME -> "resume"
+            else -> return
+        }
+        if (action == "resume") Notifications.cancel(this, Notifications.RESUME_ID)
+        pendingAction = action
+    }
+
+    override fun onResume() {
+        super.onResume()
+        pendingAction?.let { channel?.invokeMethod("notificationAction", it) }
+        pendingAction = null
+    }
+
+    private fun pipSupported(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+
+    private fun enterPip(width: Int, height: Int): Boolean {
+        if (!pipSupported()) return false
+        // Android only accepts shapes from 1:2.39 to 2.39:1.
+        val ratio = (width.toDouble() / height).coerceIn(1 / 2.39, 2.39)
+        val params = PictureInPictureParams.Builder()
+            .setAspectRatio(Rational((ratio * 1000).toInt(), 1000))
+            .build()
+        return try {
+            enterPictureInPictureMode(params)
+        } catch (error: IllegalStateException) {
+            false // not in front right now
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(active: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(active, newConfig)
+        channel?.invokeMethod("pipChanged", active)
+    }
+
+    // After the lock screen ended the capture (record 0009): with "Display
+    // over other apps" allowed, Android lets Screen come forward by itself to
+    // ask again; otherwise a notification asks the user to tap.
+    private fun askToResume() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)) {
+            startActivity(
+                Intent(this, MainActivity::class.java)
+                    .setAction(Notifications.ACTION_RESUME)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            )
+        } else {
+            Notifications.showResume(this)
+        }
     }
 
     // From Android 13 an app must ask before showing notifications. Without
-    // it, sharing still works; the notification is just hidden.
+    // it, everything still works; the notifications are just hidden.
     private fun askForNotifications() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
@@ -92,7 +231,10 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         setMulticastLock(false)
+        overlay.hide()
+        ScreenCaptureService.events = null
         ScreenCaptureService.stop(this)
+        Notifications.cancel(this, Notifications.WATCHING_ID)
         super.onDestroy()
     }
 }

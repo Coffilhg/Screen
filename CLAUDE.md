@@ -74,11 +74,12 @@ and is learning Dart, Kotlin and the rest through this project and Coffer.
 |---|---|
 | `app/` | The Flutter app (Android, Windows, Linux, macOS, iOS) |
 | `app/lib/net/` | The room channel: handshake, encryption, chat, signalling, discovery (records [0005](docs/decisions/0005-webrtc-screen-and-room-channel.md), [0006](docs/decisions/0006-room-identity-and-open-rooms.md)) |
-| `app/lib/stream/` | Screen capture and the WebRTC video, host and viewer side |
+| `app/lib/stream/` | Screen capture, the WebRTC video, the host's session (lock screen, record [0009](docs/decisions/0009-screen-off-and-lock.md)) |
 | `app/lib/security/` | The password strength estimate |
-| `app/lib/ui/` | Screens and dialogs |
-| `app/lib/platform/` | Calls into Android-only code |
-| `app/android/.../kotlin/` | Android side: capture service, multicast lock |
+| `app/lib/ui/` | Screens: the full-screen stream, the in-feed menu, turning (record [0008](docs/decisions/0008-stream-fills-the-screen.md)) |
+| `app/lib/platform/` | Calls into Android- and Windows-only code: picture-in-picture, points over other apps (record [0010](docs/decisions/0010-show-points-live.md)) |
+| `app/android/.../kotlin/` | Android side: capture service and wake locks, notifications, picture-in-picture, the points overlay |
+| `app/windows/runner/` | Windows side: `window_bridge.cpp` (small window), `points_overlay.cpp` |
 | `app/test/` | Unit and screen tests (no device needed) |
 | `app/integration_test/` | Tests that run on a real computer (screen capture, WebRTC) |
 | `docs/decisions/` | Architecture decision records |
@@ -91,6 +92,8 @@ flutter analyze
 dart format lib test integration_test
 flutter test
 flutter test integration_test/screen_share_test.dart -d windows
+# A diagnostic viewer for a real room (see the file's header):
+flutter test integration_test/watch_room_test.dart -d windows
 flutter build windows --release
 flutter build apk --release --split-per-abi
 ```

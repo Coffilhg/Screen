@@ -30,7 +30,7 @@ void main() {
   ) async {
     // Real sockets and timers need real time, not the test's fake clock.
     await tester.runAsync(() async {
-      final stream = await ScreenCapture.start();
+      var stream = await ScreenCapture.start();
       final server = await RoomServer.open(
         roomName: 'Integration',
         hostName: 'Host',
@@ -59,6 +59,17 @@ void main() {
       }
       final width = renderer.videoWidth, height = renderer.videoHeight;
 
+      // Sharing starts again (as after a phone's lock screen, record 0009):
+      // a new capture replaces the old one in the same connection, and the
+      // viewer keeps receiving frames without joining again.
+      final before = await viewer.framesDecoded();
+      final fresh = await ScreenCapture.start();
+      await host.replaceStream(fresh);
+      await ScreenCapture.stop(stream, keepService: true);
+      await Future<void>.delayed(const Duration(seconds: 3));
+      final after = await viewer.framesDecoded();
+      stream = fresh;
+
       await viewer.close();
       await client.leave();
       await host.close();
@@ -73,6 +84,11 @@ void main() {
         reason: 'no video arrived; states: $states',
       );
       expect(height, greaterThan(0));
+      expect(
+        after,
+        greaterThan(before),
+        reason: 'no frames after replacing the capture',
+      );
     });
   });
 }

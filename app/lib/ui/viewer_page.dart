@@ -22,20 +22,25 @@
     Stars are appreciated!
 */
 
-// Watching a room: the host's screen, tapping to point, and the chat.
+// Watching a room (record 0008): only the stream, full screen. Hold the
+// screen (right-click or M on a computer, Back on Android) for the menu:
+// chat, turning, the small window, leaving. Tapping the picture points
+// at that spot.
 
 import 'dart:async';
 
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../net/chat_item.dart';
 import '../net/room_client.dart';
-import '../net/room_crypto.dart';
+import '../platform/android_bridge.dart';
+import '../platform/features.dart';
 import '../stream/viewer_streaming.dart';
-import 'chat_panel.dart';
-import 'screen_view.dart';
-import 'split_layout.dart';
+import 'pip_frame.dart';
+import 'room_menu.dart';
+import 'room_view.dart';
+import 'stream_stage.dart';
+import 'turning.dart';
 
 class ViewerPage extends StatefulWidget {
   const ViewerPage({super.key, required this.client});
@@ -46,47 +51,63 @@ class ViewerPage extends StatefulWidget {
   State<ViewerPage> createState() => _ViewerPageState();
 }
 
-class _ViewerPageState extends State<ViewerPage> {
+// `TickerProviderStateMixin` lets this State drive animations (the turn's
+// spring) in step with the screen's frames.
+class _ViewerPageState extends State<ViewerPage> with TickerProviderStateMixin {
   final _renderer = RTCVideoRenderer();
+
+  // Keeps the stream view (its markers, chat lines, hint) when it moves
+  // between the full page and the small window.
+  final _stageKey = GlobalKey();
+  late final _turner = Turner(this);
+  late final RoomView _room;
   ViewerStreaming? _streaming;
-  // Start from what the room already said, then follow it (see
-  // RoomClient.log).
-  late final List<ChatItem> _items = [...widget.client.log];
-  late List<String> _people = widget.client.currentPeople;
-  String _status = 'Waiting for the screen…';
-  final _subscriptions = <StreamSubscription<Object?>>[];
+  StreamSubscription<String>? _actions;
+  bool _pipSupported = false;
   bool _leaving = false;
+
+  RoomClient get _client => widget.client;
 
   @override
   void initState() {
     super.initState();
+    final welcome = _client.welcome;
+    // Start from what the room already said, then follow it (see
+    // RoomClient.log).
+    _room = RoomView(
+      name: welcome.room,
+      id: welcome.roomId,
+      locked: welcome.locked,
+      items: _client.log,
+      people: _client.currentPeople,
+      newItems: _client.items,
+      newPeople: _client.people,
+      send: (text, {required quick}) => _client.sendChat(text, quick: quick),
+    );
     _start();
-    _subscriptions
-      ..add(
-        widget.client.items.listen((item) => setState(() => _items.add(item))),
-      )
-      ..add(
-        widget.client.people.listen(
-          (people) => setState(() => _people = people),
-        ),
-      );
-    widget.client.ended.then(_onEnded);
+    _client.ended.then(_onEnded);
+    _actions = AndroidBridge.notificationActions.listen((action) {
+      if (action == 'pip') _pip();
+    });
+    AndroidBridge.showWatching(welcome.room);
+    AndroidBridge.keepScreenOn(true);
+    PictureInPicture.supported().then((supported) {
+      if (mounted) setState(() => _pipSupported = supported);
+    });
   }
 
   Future<void> _start() async {
     // The renderer needs its native part set up before it can show video.
     await _renderer.initialize();
-    final streaming = ViewerStreaming(widget.client, _renderer);
-    _subscriptions.add(
-      streaming.state.listen((status) {
-        if (mounted) setState(() => _status = status);
-      }),
-    );
-    if (mounted) setState(() => _streaming = streaming);
+    if (mounted) {
+      setState(() => _streaming = ViewerStreaming(_client, _renderer));
+    }
   }
 
   Future<void> _onEnded(String reason) async {
     if (_leaving || !mounted) return;
+    await PictureInPicture.exit();
+    if (!mounted) return;
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
@@ -100,6 +121,16 @@ class _ViewerPageState extends State<ViewerPage> {
       ),
     );
     if (mounted) Navigator.pop(context);
+  }
+
+  /// The small window, shaped like the picture as turned here.
+  void _pip() {
+    final value = _renderer.value;
+    var aspect = value.width > 0 && value.height > 0
+        ? value.width / value.height
+        : 16 / 9;
+    if (_turner.quarters.isOdd) aspect = 1 / aspect;
+    PictureInPicture.enter(aspect);
   }
 
   Future<void> _point(double x, double y) async {
@@ -127,66 +158,72 @@ class _ViewerPageState extends State<ViewerPage> {
         ],
       ),
     );
-    if (send == true) await widget.client.sendPoint(x, y, text.text.trim());
+    if (send == true) await _client.sendPoint(x, y, text.text.trim());
+  }
+
+  void _menu() {
+    showRoomMenu(
+      context,
+      room: _room,
+      turner: _turner,
+      onPip: _pipSupported ? _pip : null,
+      controls: (context) => [
+        FilledButton.icon(
+          style: FilledButton.styleFrom(
+            backgroundColor: Theme.of(context).colorScheme.error,
+            foregroundColor: Theme.of(context).colorScheme.onError,
+          ),
+          onPressed: () {
+            Navigator.pop(context); // the menu
+            Navigator.pop(this.context); // the room
+          },
+          icon: const Icon(Icons.logout),
+          label: const Text('Leave the room'),
+        ),
+      ],
+    );
   }
 
   @override
   void dispose() {
     _leaving = true;
-    for (final subscription in _subscriptions) {
-      subscription.cancel();
-    }
+    _actions?.cancel();
+    AndroidBridge.hideWatching();
+    AndroidBridge.keepScreenOn(false);
+    PictureInPicture.exit();
     _streaming?.close();
-    widget.client.leave();
+    _client.leave();
     _renderer.dispose();
+    _turner.dispose();
+    _room.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final welcome = widget.client.welcome;
-    final screen = Column(
-      children: [
-        Expanded(
-          child: ScreenView(
-            renderer: _renderer,
-            points: widget.client.items,
-            onPoint: _point,
-            placeholder: _status,
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.all(4),
-          child: Text(
-            'Tap the screen to point at something. $_status',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        ),
-      ],
-    );
-    final chat = ChatPanel(
-      items: _items,
-      people: _people,
-      onSend: (text, {required quick}) =>
-          widget.client.sendChat(text, quick: quick),
-    );
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(welcome.room),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: Row(
-              children: [
-                Icon(welcome.locked ? Icons.lock : Icons.lock_open, size: 18),
-                const SizedBox(width: 4),
-                Text('ID ${RoomCrypto.formatId(welcome.roomId)}'),
-              ],
-            ),
-          ),
-        ],
-      ),
-      body: SplitLayout(main: screen, side: chat),
+    return ValueListenableBuilder<bool>(
+      valueListenable: PictureInPicture.active,
+      builder: (context, small, _) {
+        final stage = StreamStage(
+          key: _stageKey,
+          renderer: _renderer,
+          turner: _turner,
+          points: _client.items,
+          onMenu: _menu,
+          onPoint: small ? null : _point,
+          status: _client.status,
+          compact: small,
+        );
+        if (small) return PipFrame(child: stage);
+        // Back opens the menu; leaving a room is done from the menu.
+        return PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) _menu();
+          },
+          child: Scaffold(backgroundColor: Colors.black, body: stage),
+        );
+      },
     );
   }
 }
