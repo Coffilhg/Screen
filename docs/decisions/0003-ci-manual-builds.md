@@ -1,0 +1,43 @@
+# 0003 — CI: builds start by hand, one job per platform, cloned with plain git
+
+Status: Accepted (2026-12-13)
+
+## Context
+
+GitHub Actions builds the app. The repository is private, so build minutes
+are limited, and Windows machines cost more minutes than Linux ones. The
+repository on GitHub uses SHA-256 git object names.
+
+## Decision
+
+- The workflow runs only when started by hand (Actions -> Build -> Run
+  workflow), never on a push. Same shape as Coffer's.
+- A cheap "check" job (format, analysis, tests) runs first and gates the
+  builds. Each platform is its own job with its own tick box.
+- An optional release tag (for example `v0.1.0`) builds every platform and,
+  only once all succeeded, creates the tag and one GitHub release.
+- Every job clones the repository with plain `git`, not with
+  `actions/checkout`.
+
+## Why
+
+- Building on every push spends minutes on commits nobody needs a build of.
+- With separate jobs, "Re-run failed jobs" rebuilds only the failed one.
+- `actions/checkout` failed to fetch this SHA-256 repository in the
+  prototype's CI; plain `git` of the runner handles it.
+
+## Consequences
+
+- A broken workflow is only found when someone runs it.
+- Action versions go stale; look the current major versions up, do not
+  guess them.
+- macOS and iOS jobs are left out while the repository is private: macOS
+  machines cost far more build minutes than Linux ones.
+- Android builds are signed with Flutter's debug key until the project has
+  its own key. Installing a build signed with another key requires
+  uninstalling first.
+
+## What we tried
+
+- 2026-12-13 (prototype): `actions/checkout` could not clone the SHA-256
+  repository; a step with plain `git clone` worked.

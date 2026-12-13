@@ -1,0 +1,33 @@
+# Architecture decisions
+
+Why Screen is built the way it is. Each file records one decision: what the
+problem was, what was tried, what was chosen, and what that costs. The point
+is that nobody (including us, later) has to rediscover a dead end.
+
+| # | Decision | Status |
+|---|---|---|
+| [0001](0001-licence-agpl.md) | AGPL-3.0-or-later | Accepted |
+| [0002](0002-flutter-fresh-start.md) | Flutter for every platform; a fresh start after the Android prototype | Accepted |
+| [0003](0003-ci-manual-builds.md) | CI: builds start by hand, one job per platform, cloned with plain git | Accepted |
+| [0004](0004-conflicting-instructions.md) | Instructions that conflict with what was decided are asked about | Accepted |
+
+## Adding or changing a decision
+
+- New decision: copy the shape of an existing file, take the next number,
+  add a row above.
+- A decision that is replaced is not deleted. Set its status to
+  "Superseded by 00NN" and write the new one; the old reasoning stays
+  readable.
+- Refer to another record as a link, as in this table:
+  `[0001](0001-licence-agpl.md)`.
+- An instruction that conflicts with a recorded decision is asked about
+  before anything is changed, and the answer is recorded; see
+  [0004](0004-conflicting-instructions.md).
+- When a decision is refined, add to its "What we tried" history instead of
+  rewriting it. The failed attempts are the most valuable part.
+- Write measurements with the device type and build type they came from. A
+  number from a debug build on one phone is not a general truth.
+- No personal data: no paths containing a user name, no keys or tokens, no
+  UUIDs, no device serial numbers or models, no network names or addresses
+  of a real network. Use paths relative to the repository or placeholders
+  such as `<room>`.

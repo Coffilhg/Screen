@@ -1,0 +1,5 @@
+# Private notes, references and evidence (also in .git/info/exclude)
+Reference
+
+# Build cache of the earlier Android-only prototype, if a clone still has it
+.gradle/
