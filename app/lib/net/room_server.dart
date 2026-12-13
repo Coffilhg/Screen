@@ -33,6 +33,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:cryptography/cryptography.dart';
+
 import 'chat_item.dart';
 import 'connection.dart';
 import 'room_crypto.dart';
@@ -62,6 +64,9 @@ class RoomServer {
     required this.hostName,
     // `this._salt` stores the argument straight into the private field;
     // callers still write it without the underscore, as `salt:`.
+    required this._keyPair,
+    required this.publicKey,
+    required this.id,
     required this._salt,
     required this._passwordKey,
     required this._iterations,
@@ -84,6 +89,9 @@ class RoomServer {
     Duration wrongPasswordDelay = const Duration(milliseconds: 800),
     DateTime Function()? clock,
   }) async {
+    final keyPair = await RoomCrypto.newKeyPair();
+    final publicKey = await RoomCrypto.publicKeyOf(keyPair);
+    final id = await RoomCrypto.roomId(publicKey);
     final salt = RoomCrypto.random(16);
     final passwordKey = (password == null || password.isEmpty)
         ? null
@@ -98,6 +106,9 @@ class RoomServer {
       socket,
       roomName: roomName,
       hostName: hostName,
+      keyPair: keyPair,
+      publicKey: publicKey,
+      id: id,
       salt: salt,
       passwordKey: passwordKey,
       iterations: iterations,
@@ -120,15 +131,20 @@ class RoomServer {
   final String roomName;
   final String hostName;
   final ServerSocket _serverSocket;
+  final SimpleKeyPair _keyPair;
+
+  /// The room's public key, announced on the network.
+  final List<int> publicKey;
+
+  /// The room's ID, derived from [publicKey] (record 0006). Shown next to
+  /// the room's name so people can check they joined the right room.
+  final String id;
+
   final List<int> _salt;
   final List<int>? _passwordKey;
   final int _iterations;
   final Duration _wrongPasswordDelay;
   final DateTime Function() _clock;
-
-  /// A random id for this room, so viewers can tell two rooms with the same
-  /// name apart.
-  final String id = _newId();
 
   final _viewers = <String, _Viewer>{};
   final _history = <ChatItem>[];
@@ -167,7 +183,7 @@ class RoomServer {
   /// Contains nothing secret.
   Map<String, Object?> announcement() => {
     'magic': Msg.magic,
-    'id': id,
+    'key': base64Encode(publicKey),
     'name': roomName,
     'host': hostName,
     'port': port,
@@ -243,17 +259,32 @@ class RoomServer {
         'room': roomName,
         'host': hostName,
         'locked': locked,
+        'key': base64Encode(publicKey),
         'salt': base64Encode(_salt),
         'iterations': _iterations,
         'nonce': base64Encode(serverNonce),
       });
+
+      // The viewer's one-time public key. From the two key pairs both sides
+      // compute the same channel key; everything after this is encrypted.
+      final keyMessage = await connection.receive().timeout(handshakeTimeout);
+      if (keyMessage.type != Msg.key) return;
+      final viewerKey = _decode(keyMessage.json()['key']);
+      if (viewerKey == null) return;
+      final channel = await RoomCrypto.channelKey(
+        await RoomCrypto.sharedSecret(_keyPair, viewerKey),
+        serverNonce,
+        viewerKey,
+        publicKey,
+      );
+      connection.cipher = SessionCipher(channel, server: true);
 
       final join = await connection.receive().timeout(handshakeTimeout);
       if (join.type != Msg.join) return;
       final request = join.json();
       final name = _cleanName(request['name']);
 
-      SessionCipher? cipher;
+      SessionCipher? passwordCipher;
       final passwordKey = _passwordKey;
       if (passwordKey != null) {
         final clientNonce = _decode(request['nonce']);
@@ -264,7 +295,12 @@ class RoomServer {
             proof != null &&
             RoomCrypto.sameBytes(
               proof,
-              await RoomCrypto.joinProof(passwordKey, serverNonce, clientNonce),
+              await RoomCrypto.joinProof(
+                passwordKey,
+                serverNonce,
+                clientNonce,
+                channel,
+              ),
             );
         if (!valid) {
           _recordFailure(address);
@@ -273,8 +309,8 @@ class RoomServer {
           await _deny(connection, 'Wrong password');
           return;
         }
-        cipher = SessionCipher(
-          await RoomCrypto.sessionKey(passwordKey, serverNonce, clientNonce),
+        passwordCipher = SessionCipher(
+          await RoomCrypto.sessionKey(passwordKey, channel, clientNonce),
           server: true,
         );
       }
@@ -282,10 +318,10 @@ class RoomServer {
       if (!_open) return;
 
       await connection.send(Msg.accepted);
-      // From here on everything is encrypted (in password rooms). The
-      // viewer can only read WELCOME if it derived the same key, which also
-      // proves to the viewer that this host knows the password.
-      connection.cipher = cipher;
+      // In password rooms the key changes to one that also depends on the
+      // password. The viewer can only read WELCOME if it derived the same
+      // key, which proves to the viewer that this host knows the password.
+      if (passwordCipher != null) connection.cipher = passwordCipher;
       final self = _Viewer(_newId(), name, connection);
       await connection.sendJson(Msg.welcome, {
         'room': roomName,

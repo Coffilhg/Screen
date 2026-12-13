@@ -10,7 +10,8 @@ is that nobody (including us, later) has to rediscover a dead end.
 | [0002](0002-flutter-fresh-start.md) | Flutter for every platform; a fresh start after the Android prototype | Accepted |
 | [0003](0003-ci-manual-builds.md) | CI: builds start by hand, one job per platform, cloned with plain git | Accepted |
 | [0004](0004-conflicting-instructions.md) | Instructions that conflict with what was decided are asked about | Accepted |
-| [0005](0005-webrtc-screen-and-room-channel.md) | The screen travels as WebRTC video; the room channel carries everything else | Accepted |
+| [0005](0005-webrtc-screen-and-room-channel.md) | The screen travels as WebRTC video; the room channel carries everything else | Accepted; handshake extended by 0006 |
+| [0006](0006-room-identity-and-open-rooms.md) | Every room has a key and an ID; open rooms stay, with a nudge towards a password | Accepted |
 
 ## Adding or changing a decision
 

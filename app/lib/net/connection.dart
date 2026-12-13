@@ -41,7 +41,7 @@ import 'room_crypto.dart';
 abstract final class Msg {
   /// Sent in every HELLO and room announcement. A different value means a
   /// different (incompatible) version of the protocol.
-  static const magic = 'screen/1';
+  static const magic = 'screen/2';
 
   // Host -> viewer.
   static const hello = 1;
@@ -52,6 +52,7 @@ abstract final class Msg {
   static const people = 12;
 
   // Viewer -> host.
+  static const key = 6; // the viewer's one-time public key (record 0006)
   static const join = 2;
   static const chat = 20;
   static const point = 21;

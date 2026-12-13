@@ -22,16 +22,18 @@
     Stars are appreciated!
 */
 
-// Password handling for rooms (record 0005).
+// Keys, IDs and passwords for rooms (records 0005 and 0006).
 //
-// The password itself never goes over the network:
-//  - the host derives `passwordKey = PBKDF2(password, salt)` once, when the
-//    room is created;
-//  - a joining viewer receives the salt and a fresh random "server nonce",
-//    derives the same key and proves it knows it with
-//    `HMAC(passwordKey, "join" | serverNonce | clientNonce)`;
-//  - both sides then derive a key for this one connection and encrypt every
-//    message with AES-256-GCM (see SessionCipher).
+// - Every room has its own X25519 key pair. The room's ID (8 letters) is a
+//   slow hash of the public key, so a fake room cannot simply copy an ID.
+// - A joining viewer makes a one-time key pair and combines it with the
+//   room's public key ("Diffie-Hellman"): both sides get the same secret
+//   without sending it, and only the real room can compute it. Everything
+//   after that is encrypted with AES-256-GCM (see SessionCipher).
+// - In password rooms the password itself never goes over the network: the
+//   host derives `passwordKey = PBKDF2(password, salt)` once, and the viewer
+//   proves it knows the same key with an HMAC over fresh random values,
+//   sent inside the encrypted channel.
 //
 // All algorithms come from package:cryptography; nothing here is home-made
 // except how they are put together.
@@ -54,8 +56,14 @@ abstract final class RoomCrypto {
   static const minIterations = 10000;
   static const maxIterations = 2000000;
 
+  /// Letters in a room ID, and rounds of the slow hash that makes it.
+  /// Changing either changes every room's ID: all devices must agree.
+  static const idLength = 8;
+  static const idIterations = 50000;
+
   static final _random = Random.secure();
   static final _hmac = Hmac.sha256();
+  static final _x25519 = X25519();
 
   /// [length] random bytes from the operating system's secure generator.
   static Uint8List random(int length) {
@@ -65,6 +73,82 @@ abstract final class RoomCrypto {
     }
     return out;
   }
+
+  /// A new X25519 key pair: for a room, or one-time for a joining viewer.
+  static Future<SimpleKeyPair> newKeyPair() => _x25519.newKeyPair();
+
+  /// The 32 bytes of [pair]'s public half, the part that may be shared.
+  static Future<Uint8List> publicKeyOf(SimpleKeyPair pair) async =>
+      Uint8List.fromList((await pair.extractPublicKey()).bytes);
+
+  /// The secret that [own] and the holder of [otherPublicKey] both arrive
+  /// at, without it ever crossing the network.
+  static Future<Uint8List> sharedSecret(
+    SimpleKeyPair own,
+    List<int> otherPublicKey,
+  ) async {
+    if (otherPublicKey.length != 32) {
+      throw const FormatException('Bad key length');
+    }
+    final secret = await _x25519.sharedSecretKey(
+      keyPair: own,
+      remotePublicKey: SimplePublicKey(
+        otherPublicKey,
+        type: KeyPairType.x25519,
+      ),
+    );
+    final bytes = await secret.extractBytes();
+    // A few special "keys" force the result to all zeros, which an attacker
+    // could use to know the secret in advance. Refuse them.
+    if (bytes.every((byte) => byte == 0)) {
+      throw const FormatException('Unusable key');
+    }
+    return Uint8List.fromList(bytes);
+  }
+
+  /// The room ID (capital letters, [idLength] of them) for a room's public
+  /// key. Deliberately slow: see record 0006.
+  static Future<String> roomId(List<int> publicKey) async {
+    final pbkdf2 = Pbkdf2.hmacSha256(iterations: idIterations, bits: 128);
+    final derived = await pbkdf2.deriveKey(
+      secretKey: SecretKey(publicKey),
+      nonce: _ascii('screen room id 1'),
+    );
+    // Read the 16 bytes as one big number, then write it in "base 26".
+    // BigInt is Dart's integer without a size limit.
+    var number = BigInt.zero;
+    for (final byte in await derived.extractBytes()) {
+      number = (number << 8) | BigInt.from(byte);
+    }
+    final letters = StringBuffer();
+    final base = BigInt.from(26);
+    for (var i = 0; i < idLength; i++) {
+      letters.writeCharCode(0x41 + (number % base).toInt()); // 0x41 is 'A'
+      number ~/= base;
+    }
+    return letters.toString();
+  }
+
+  /// `ABCDEFGH` -> `ABCD-EFGH`, easier to read out loud.
+  static String formatId(String id) => id.length == idLength
+      ? '${id.substring(0, idLength ~/ 2)}-${id.substring(idLength ~/ 2)}'
+      : id;
+
+  /// Reads an ID a person typed: ignores case, spaces and dashes. Returns
+  /// null if it cannot be an ID.
+  static String? parseId(String typed) {
+    final letters = typed.toUpperCase().replaceAll(RegExp(r'[\s-]'), '');
+    return RegExp('^[A-Z]{$idLength}\$').hasMatch(letters) ? letters : null;
+  }
+
+  /// The key for one connection before any password is involved, from the
+  /// shared secret and everything both sides saw in the handshake.
+  static Future<Uint8List> channelKey(
+    List<int> sharedSecret,
+    List<int> serverNonce,
+    List<int> viewerKey,
+    List<int> roomKey,
+  ) => hmac(sharedSecret, [_ascii('channel'), serverNonce, viewerKey, roomKey]);
 
   /// The 32-byte key derived from a room password.
   static Future<Uint8List> passwordKey(
@@ -97,20 +181,24 @@ abstract final class RoomCrypto {
     return Uint8List.fromList(mac.bytes);
   }
 
-  /// What a viewer sends to prove it knows the password.
+  /// What a viewer sends to prove it knows the password. Tied to this one
+  /// connection's [channelKey], so it is worthless anywhere else.
   static Future<Uint8List> joinProof(
     List<int> passwordKey,
     List<int> serverNonce,
     List<int> clientNonce,
-  ) => hmac(passwordKey, [_ascii('join'), serverNonce, clientNonce]);
+    List<int> channelKey,
+  ) =>
+      hmac(passwordKey, [_ascii('join'), serverNonce, clientNonce, channelKey]);
 
-  /// The key for one connection. Different nonces every time, so every
-  /// connection gets its own key even with the same password.
+  /// The key for the rest of a password room connection: it depends on the
+  /// password as well as the channel, so only a host that knows the
+  /// password can talk to the viewer after the handshake.
   static Future<Uint8List> sessionKey(
     List<int> passwordKey,
-    List<int> serverNonce,
+    List<int> channelKey,
     List<int> clientNonce,
-  ) => hmac(passwordKey, [_ascii('session'), serverNonce, clientNonce]);
+  ) => hmac(passwordKey, [_ascii('session'), channelKey, clientNonce]);
 
   /// Compares two byte lists in constant time: it always looks at every
   /// byte, so the time taken does not reveal where the first difference is.

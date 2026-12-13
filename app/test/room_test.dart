@@ -9,6 +9,7 @@
 // passwords, lockout, chat, points, signalling, and the encryption itself.
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -140,16 +141,131 @@ void main() {
     await expectLater(join(server, 'Alice'), throwsA(isA<DeniedException>()));
   });
 
-  test('a client that skips the proof gets nothing but DENIED', () async {
+  test('a client that skips the key exchange gets nothing', () async {
     final server = await openRoom(password: 's3cret');
     server.sendHostChat('secret plans');
     final connection = await rawConnection(server);
     expect((await connection.receive()).type, Msg.hello);
     await connection.sendJson(Msg.join, {'name': 'Eve'});
+    await expectLater(connection.receive(), throwsA(isA<ConnectionClosed>()));
+    expect(server.viewerCount, 0);
+  });
+
+  test('a client that skips the password proof gets only DENIED', () async {
+    final server = await openRoom(password: 's3cret');
+    server.sendHostChat('secret plans');
+    final connection = await rawConnection(server);
+    final hello = (await connection.receive()).json();
+    // Do the key exchange properly, then "forget" the proof.
+    final roomKey = base64Decode(hello['key'] as String);
+    final ownKeys = await RoomCrypto.newKeyPair();
+    final ownKey = await RoomCrypto.publicKeyOf(ownKeys);
+    final channel = await RoomCrypto.channelKey(
+      await RoomCrypto.sharedSecret(ownKeys, roomKey),
+      base64Decode(hello['nonce'] as String),
+      ownKey,
+      roomKey,
+    );
+    await connection.sendJson(Msg.key, {'key': base64Encode(ownKey)});
+    connection.cipher = SessionCipher(channel, server: false);
+    await connection.sendJson(Msg.join, {'name': 'Eve'});
     expect((await connection.receive()).type, Msg.denied);
     // And then the host hangs up: no history, no people, nothing else.
     await expectLater(connection.receive(), throwsA(isA<ConnectionClosed>()));
     expect(server.viewerCount, 0);
+  });
+
+  test('the room ID comes from the room key', () async {
+    final server = await openRoom();
+    expect(server.id, matches(RegExp('^[A-Z]{${RoomCrypto.idLength}}\$')));
+    expect(await RoomCrypto.roomId(server.publicKey), server.id);
+    expect(
+      RoomCrypto.parseId(' ${RoomCrypto.formatId(server.id)} '.toLowerCase()),
+      server.id,
+    );
+    expect(RoomCrypto.parseId('ABC'), isNull);
+    final other = await openRoom();
+    expect(other.id, isNot(server.id));
+  });
+
+  test('joining checks the room key before sending anything', () async {
+    final real = await openRoom(password: 's3cret');
+    final fake = await openRoom(password: 'anything');
+    final joins = <RoomViewer>[];
+    final subscription = fake.joined.listen(joins.add);
+    // Picked "real" from the list, but "fake" answers at the address.
+    await expectLater(
+      RoomClient.connect(
+        '127.0.0.1',
+        fake.port,
+        name: 'Alice',
+        password: 's3cret',
+        expectedKey: real.publicKey,
+      ),
+      throwsA(isA<WrongRoomException>()),
+    );
+    await expectLater(
+      RoomClient.connect(
+        '127.0.0.1',
+        fake.port,
+        name: 'Alice',
+        password: 's3cret',
+        expectedId: real.id,
+      ),
+      throwsA(isA<WrongRoomException>()),
+    );
+    await subscription.cancel();
+    expect(joins, isEmpty);
+
+    final alice = await RoomClient.connect(
+      '127.0.0.1',
+      real.port,
+      name: 'Alice',
+      password: 's3cret',
+      expectedId: real.id,
+    );
+    clients.add(alice);
+    expect(alice.welcome.roomId, real.id);
+  });
+
+  test('someone listening on the network cannot read an open room', () async {
+    final server = await openRoom();
+    // A relay between viewer and host that records every byte, like a
+    // device listening on the Wi-Fi would see them.
+    final seen = BytesBuilder();
+    final relay = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    relay.listen((viewerSide) async {
+      final hostSide = await Socket.connect('127.0.0.1', server.port);
+      viewerSide.listen((bytes) {
+        seen.add(bytes);
+        hostSide.add(bytes);
+      }, onDone: hostSide.destroy);
+      hostSide.listen((bytes) {
+        seen.add(bytes);
+        viewerSide.add(bytes);
+      }, onDone: viewerSide.destroy);
+    });
+    final alice = await RoomClient.connect(
+      '127.0.0.1',
+      relay.port,
+      name: 'Alice',
+    );
+    clients.add(alice);
+    final echoed = next(alice.items, (item) => item.text == 'meet at noon');
+    await alice.sendChat('meet at noon');
+    await echoed;
+    await relay.close();
+    final wire = latin1.decode(seen.takeBytes());
+    expect(wire, isNot(contains('meet at noon')));
+    expect(wire, isNot(contains('Alice')));
+  });
+
+  test('an unusable all-zero key is refused', () async {
+    final keys = await RoomCrypto.newKeyPair();
+    await expectLater(
+      RoomCrypto.sharedSecret(keys, List.filled(32, 0)),
+      throwsA(isA<FormatException>()),
+    );
   });
 
   test('the right password lets in, and everything is relayed', () async {

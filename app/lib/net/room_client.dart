@@ -38,6 +38,7 @@ class Welcome {
   const Welcome({
     required this.room,
     required this.host,
+    required this.roomId,
     required this.you,
     required this.locked,
     required this.history,
@@ -46,25 +47,43 @@ class Welcome {
   final String room;
   final String host;
 
+  /// The room's ID, computed here from the room's key (record 0006).
+  final String roomId;
+
   /// Our id in this room.
   final String you;
 
-  /// The room has a password, and everything is encrypted.
+  /// The room has a password.
   final bool locked;
 
   /// Recent chat, oldest first.
   final List<ChatItem> history;
 }
 
+/// The room that answered is not the one that was picked: its key, and so
+/// its ID, is different. Nothing secret was sent to it.
+class WrongRoomException implements Exception {
+  const WrongRoomException(this.reason);
+  final String reason;
+  @override
+  String toString() => reason;
+}
+
 /// The viewer's half of the join handshake on an open [connection].
 ///
+/// Pass the room's public key from the room list as [expectedKey], or an ID
+/// the user typed as [expectedId]: the handshake stops before anything
+/// secret is sent if the room does not match.
+///
 /// Throws [DeniedException] with a reason for the user when the host says
-/// no (or a password is needed), and other exceptions when the other side
-/// is not a Screen room.
+/// no (or a password is needed), [WrongRoomException] for a mismatch, and
+/// other exceptions when the other side is not a Screen room.
 Future<Welcome> joinRoom(
   Connection connection, {
   required String name,
   String password = '',
+  List<int>? expectedKey,
+  String? expectedId,
   Duration timeout = const Duration(seconds: 20),
 }) async {
   final hello = await connection.receive().timeout(timeout);
@@ -78,15 +97,44 @@ Future<Welcome> joinRoom(
       'The host uses a version of Screen that this one cannot talk to',
     );
   }
+  final locked = offer['locked'] == true;
+  if (locked && password.isEmpty) {
+    throw const DeniedException('This room needs a password');
+  }
+
+  // Is this the room the user meant? Checked before anything is sent.
+  final roomKey = base64Decode(offer['key'] as String);
+  if (expectedKey != null && !RoomCrypto.sameBytes(roomKey, expectedKey)) {
+    throw const WrongRoomException(
+      'A different room answered at this address. Nothing was sent to it.',
+    );
+  }
+  final roomId = await RoomCrypto.roomId(roomKey);
+  if (expectedId != null && roomId != expectedId) {
+    throw WrongRoomException(
+      'The room at this address has the ID ${RoomCrypto.formatId(roomId)}, '
+      'not ${RoomCrypto.formatId(expectedId)}. Nothing was sent to it.',
+    );
+  }
+
+  // Our one-time key pair, combined with the room's key: from here on only
+  // the holder of the room's key can read what we send.
+  final serverNonce = base64Decode(offer['nonce'] as String);
+  final ownKeys = await RoomCrypto.newKeyPair();
+  final ownKey = await RoomCrypto.publicKeyOf(ownKeys);
+  final channel = await RoomCrypto.channelKey(
+    await RoomCrypto.sharedSecret(ownKeys, roomKey),
+    serverNonce,
+    ownKey,
+    roomKey,
+  );
+  await connection.sendJson(Msg.key, {'key': base64Encode(ownKey)});
+  connection.cipher = SessionCipher(channel, server: false);
 
   final request = <String, Object?>{'name': name};
-  SessionCipher? cipher;
-  if (offer['locked'] == true) {
-    if (password.isEmpty) {
-      throw const DeniedException('This room needs a password');
-    }
+  SessionCipher? passwordCipher;
+  if (locked) {
     final salt = base64Decode(offer['salt'] as String);
-    final serverNonce = base64Decode(offer['nonce'] as String);
     final asked = offer['iterations'];
     final iterations = (asked is int ? asked : RoomCrypto.pbkdf2Iterations)
         .clamp(RoomCrypto.minIterations, RoomCrypto.maxIterations);
@@ -98,10 +146,15 @@ Future<Welcome> joinRoom(
     final clientNonce = RoomCrypto.random(16);
     request['nonce'] = base64Encode(clientNonce);
     request['proof'] = base64Encode(
-      await RoomCrypto.joinProof(passwordKey, serverNonce, clientNonce),
+      await RoomCrypto.joinProof(
+        passwordKey,
+        serverNonce,
+        clientNonce,
+        channel,
+      ),
     );
-    cipher = SessionCipher(
-      await RoomCrypto.sessionKey(passwordKey, serverNonce, clientNonce),
+    passwordCipher = SessionCipher(
+      await RoomCrypto.sessionKey(passwordKey, channel, clientNonce),
       server: false,
     );
   }
@@ -112,9 +165,9 @@ Future<Welcome> joinRoom(
   if (reply.type != Msg.accepted) {
     throw const FormatException('Unexpected reply from the host');
   }
-  connection.cipher = cipher;
-  // In password rooms WELCOME is the first encrypted message: reading it
-  // proves the host knows the password too, not only that it said "yes".
+  // In password rooms WELCOME is the first message under the password key:
+  // reading it proves the host knows the password too.
+  if (passwordCipher != null) connection.cipher = passwordCipher;
   final welcome = await connection.receive().timeout(timeout);
   if (welcome.type != Msg.welcome) {
     throw const FormatException('Unexpected reply from the host');
@@ -124,8 +177,9 @@ Future<Welcome> joinRoom(
   return Welcome(
     room: json['room'] as String? ?? '',
     host: json['host'] as String? ?? '',
+    roomId: roomId,
     you: json['you'] as String? ?? '',
-    locked: cipher != null,
+    locked: locked,
     history: [
       if (history is List)
         for (final item in history)
@@ -157,6 +211,8 @@ class RoomClient {
     int port, {
     required String name,
     String password = '',
+    List<int>? expectedKey,
+    String? expectedId,
   }) async {
     final socket = await Socket.connect(
       address,
@@ -169,6 +225,8 @@ class RoomClient {
         connection,
         name: name,
         password: password,
+        expectedKey: expectedKey,
+        expectedId: expectedId,
       );
       return RoomClient._(connection, welcome);
     } catch (_) {
