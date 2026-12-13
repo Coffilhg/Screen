@@ -1,0 +1,125 @@
+/*
+    Screen V0.1.0
+    Copyright © 2026 Coffilhg (Roblox UserId 517222346)
+
+    This program is free software: you can redistribute it and/or modify it
+    under the terms of the GNU Affero General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or (at
+    your option) any later version.
+
+    This program is distributed in the hope that it will be useful, but
+    WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero
+    General Public License for more details.
+
+    You should have received a copy of the GNU Affero General Public License
+    along with this program. If not, see https://www.gnu.org/licenses/.
+
+    SPDX-License-Identifier: AGPL-3.0-or-later
+
+    GitHub Repository/Branch with latest version, documentation, etc:
+    https://github.com/Coffilhg/Screen
+    Stars are appreciated!
+*/
+
+// Capturing this device's screen as a WebRTC video stream (record 0005).
+//
+// Each system does it differently:
+// - Android asks the user, then needs a visible foreground service.
+// - Windows, macOS and Linux can list screens; the user picks one if there
+//   are several.
+// - iOS can only share a whole screen through a separate broadcast
+//   extension, which does not exist yet, so iOS devices can only watch.
+
+import 'dart:io';
+
+import 'package:flutter_webrtc/flutter_webrtc.dart';
+
+import '../platform/android_bridge.dart';
+
+/// Why capturing did not start, worded for the user.
+class CaptureException implements Exception {
+  const CaptureException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+/// A screen the user can choose on a computer.
+class ScreenChoice {
+  const ScreenChoice(this.id, this.name);
+  final String id;
+  final String name;
+}
+
+abstract final class ScreenCapture {
+  /// Whether this device can share its screen at all.
+  static bool get supported =>
+      Platform.isAndroid ||
+      Platform.isWindows ||
+      Platform.isMacOS ||
+      Platform.isLinux;
+
+  /// The screens of a computer; empty on phones.
+  static Future<List<ScreenChoice>> screens() async {
+    if (Platform.isAndroid || Platform.isIOS) return const [];
+    final sources = await desktopCapturer.getSources(
+      types: [SourceType.Screen],
+    );
+    return [for (final source in sources) ScreenChoice(source.id, source.name)];
+  }
+
+  /// Starts capturing. On a computer pass the chosen [screen] (or null for
+  /// the first). Throws [CaptureException] if it cannot start.
+  static Future<MediaStream> start({ScreenChoice? screen}) async {
+    if (!supported) {
+      throw const CaptureException(
+        'This device can watch rooms but cannot share its screen yet.',
+      );
+    }
+    try {
+      if (Platform.isAndroid) {
+        // 1. Android's own "start recording or casting?" question.
+        final agreed = await Helper.requestCapturePermission();
+        if (!agreed) {
+          throw const CaptureException(
+            'Screen sharing was not allowed, so nothing is being shared.',
+          );
+        }
+        // 2. The visible service, which must run before the capture.
+        await AndroidBridge.startCaptureService();
+        // 3. The capture itself.
+        return await navigator.mediaDevices.getDisplayMedia({
+          'video': true,
+          'audio': false,
+        });
+      }
+      final chosen = screen ?? (await screens()).firstOrNull;
+      if (chosen == null) {
+        throw const CaptureException('No screen was found to share.');
+      }
+      return await navigator.mediaDevices.getDisplayMedia({
+        'video': {
+          'deviceId': {'exact': chosen.id},
+          'mandatory': {'frameRate': 30.0},
+        },
+        'audio': false,
+      });
+    } on CaptureException {
+      await AndroidBridge.stopCaptureService();
+      rethrow;
+    } catch (error) {
+      await AndroidBridge.stopCaptureService();
+      throw CaptureException('The screen could not be captured: $error');
+    }
+  }
+
+  /// Stops capturing and, on Android, the visible service.
+  static Future<void> stop(MediaStream stream) async {
+    for (final track in stream.getTracks()) {
+      await track.stop();
+    }
+    await stream.dispose();
+    await AndroidBridge.stopCaptureService();
+  }
+}

@@ -1,6 +1,7 @@
 # 0005 — The screen travels as WebRTC video; the room channel carries everything else
 
-Status: Accepted (2026-12-13)
+Status: Accepted (2026-12-13); the handshake is extended by
+[0006](0006-room-identity-and-open-rooms.md)
 
 ## Context
 
@@ -80,3 +81,13 @@ Packages looked up on 2026-12-13 (pub.dev):
 - 2026-12-13 (prototype, Android only): JPEG pictures over the room's TCP
   connection, with the same password handshake. The handshake and its six
   tests carry over; the picture stream does not. Never run on a phone.
+- 2026-12-13: the owner accepted open rooms and asked for room IDs. Both
+  known limits above are answered in
+  [0006](0006-room-identity-and-open-rooms.md): every connection is now
+  encrypted to the room's own key, and the ID shown in the list comes
+  from that key.
+- 2026-12-13: first end-to-end run, on a Windows computer: the screen
+  captured with `flutter_webrtc`, sent through a password room to a viewer
+  in the same process with no ICE servers, arrived as decoded video within
+  a few seconds (`integration_test/screen_share_test.dart`). Same machine
+  only; two devices on a real network are still untried.

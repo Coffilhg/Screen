@@ -73,9 +73,14 @@ and is learning Dart, Kotlin and the rest through this project and Coffer.
 | Path | What |
 |---|---|
 | `app/` | The Flutter app (Android, Windows, Linux, macOS, iOS) |
-| `app/lib/` | Dart code |
-| `app/lib/net/` | The room channel: handshake, encryption, chat, signalling (record [0005](docs/decisions/0005-webrtc-screen-and-room-channel.md)) |
+| `app/lib/net/` | The room channel: handshake, encryption, chat, signalling, discovery (records [0005](docs/decisions/0005-webrtc-screen-and-room-channel.md), [0006](docs/decisions/0006-room-identity-and-open-rooms.md)) |
+| `app/lib/stream/` | Screen capture and the WebRTC video, host and viewer side |
+| `app/lib/security/` | The password strength estimate |
+| `app/lib/ui/` | Screens and dialogs |
+| `app/lib/platform/` | Calls into Android-only code |
+| `app/android/.../kotlin/` | Android side: capture service, multicast lock |
 | `app/test/` | Unit and screen tests (no device needed) |
+| `app/integration_test/` | Tests that run on a real computer (screen capture, WebRTC) |
 | `docs/decisions/` | Architecture decision records |
 | `.github/workflows/build.yml` | CI; starts only by hand |
 
@@ -83,11 +88,15 @@ and is learning Dart, Kotlin and the rest through this project and Coffer.
 
 ```bash
 flutter analyze
-dart format lib test
+dart format lib test integration_test
 flutter test
+flutter test integration_test/screen_share_test.dart -d windows
 flutter build windows --release
 flutter build apk --release --split-per-abi
 ```
+
+The integration test captures this computer's first screen and sends it
+through a password room to a viewer in the same process.
 
 CI runs format, analyze and `flutter test` first; a formatting difference
 fails it, so run `dart format` before committing.

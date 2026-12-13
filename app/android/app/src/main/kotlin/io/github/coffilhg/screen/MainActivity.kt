@@ -24,9 +24,75 @@
 
 package io.github.coffilhg.screen
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.wifi.WifiManager
+import android.os.Build
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
 
 // The Android side of the app. Flutter draws everything inside this one
-// activity; Android-only work (for example capturing the screen) will be
-// added here and called from Dart through a "platform channel".
-class MainActivity : FlutterActivity()
+// activity; the few Android-only jobs are done here and called from Dart
+// through a "method channel" (lib/platform/android_bridge.dart).
+class MainActivity : FlutterActivity() {
+    // Wi-Fi drivers often drop broadcast packets to save battery. Holding a
+    // multicast lock asks them to deliver them, so rooms can be found.
+    private var multicastLock: WifiManager.MulticastLock? = null
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "screen/android")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "startCaptureService" -> {
+                        askForNotifications()
+                        // Answers Dart only once the service is running.
+                        ScreenCaptureService.start(this) { result.success(null) }
+                    }
+                    "stopCaptureService" -> {
+                        ScreenCaptureService.stop(this)
+                        result.success(null)
+                    }
+                    "setMulticastLock" -> {
+                        setMulticastLock(call.arguments == true)
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    // From Android 13 an app must ask before showing notifications. Without
+    // it, sharing still works; the notification is just hidden.
+    private fun askForNotifications() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
+    }
+
+    private fun setMulticastLock(on: Boolean) {
+        if (on) {
+            if (multicastLock == null) {
+                val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+                multicastLock = wifi.createMulticastLock("screen-discovery").apply {
+                    setReferenceCounted(false)
+                    acquire()
+                }
+            }
+        } else {
+            multicastLock?.release()
+            multicastLock = null
+        }
+    }
+
+    override fun onDestroy() {
+        setMulticastLock(false)
+        ScreenCaptureService.stop(this)
+        super.onDestroy()
+    }
+}

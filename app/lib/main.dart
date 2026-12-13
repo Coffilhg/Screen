@@ -25,11 +25,10 @@
 // The entry point of the app. In Flutter everything on screen is a
 // "widget": a small description of part of the screen. Widgets are nested
 // inside each other; `runApp` takes the outermost one and shows it.
-//
-// Nothing of Screen exists yet: this first screen only says so, so that a
-// build installed on a device never pretends to do more than it does.
 
 import 'package:material_ui/material_ui.dart';
+
+import 'ui/home_page.dart';
 
 /// Dart starts every program at a top-level function called `main`.
 void main() {
@@ -56,29 +55,7 @@ class ScreenApp extends StatelessWidget {
         colorSchemeSeed: Colors.teal,
         brightness: Brightness.dark,
       ),
-      home: const _NotYetPage(),
-    );
-  }
-}
-
-/// A placeholder page that says honestly what the app can do so far.
-/// The leading underscore makes the class private to this file.
-class _NotYetPage extends StatelessWidget {
-  const _NotYetPage();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Scaffold(
-      body: Center(
-        child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Text(
-            'Screen is at its very start: sharing, rooms and chat '
-            'are not built yet.',
-            textAlign: TextAlign.center,
-          ),
-        ),
-      ),
+      home: const HomePage(),
     );
   }
 }
