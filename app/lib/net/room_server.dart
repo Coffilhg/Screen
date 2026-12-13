@@ -147,6 +147,10 @@ class RoomServer {
   final DateTime Function() _clock;
 
   final _viewers = <String, _Viewer>{};
+
+  /// What viewers are told about the picture right now, for example that
+  /// the host's phone locked (record 0009); null when all is well.
+  String? _status;
   final _history = <ChatItem>[];
   final _failures = <String, _Failures>{}; // by network address
   bool _open = true;
@@ -214,6 +218,18 @@ class RoomServer {
       ),
     );
   }
+
+  /// Tells every viewer something about the picture (null: nothing to
+  /// say any more). Viewers who join later are told too.
+  void setStatus(String? text) {
+    if (text == _status) return;
+    _status = text;
+    for (final viewer in _viewers.values) {
+      viewer.connection.sendJson(Msg.status, {'text': text}).ignore();
+    }
+  }
+
+  String? get status => _status;
 
   /// Sends WebRTC signalling to one viewer. Ignored if they already left.
   Future<void> sendSignal(
@@ -331,15 +347,21 @@ class RoomServer {
       // key, which proves to the viewer that this host knows the password.
       if (passwordCipher != null) connection.cipher = passwordCipher;
       final self = _Viewer(_newId(), name, connection);
-      await connection.sendJson(Msg.welcome, {
+      // The welcome (with the history and status as they are now) is queued
+      // and the viewer joins the list in the same step, with nothing in
+      // between: whatever is said from here on is queued after the
+      // welcome, and nothing said meanwhile can be missed. (Joining the
+      // list only after the welcome had gone out lost such messages.)
+      final welcomed = connection.sendJson(Msg.welcome, {
         'room': roomName,
         'host': hostName,
         'you': self.id,
+        'status': _status,
         'history': [for (final item in _history) item.toJson()],
       });
-
       viewer = self;
       _viewers[self.id] = self;
+      await welcomed;
       connection.startKeepAlive();
       _notice('$name joined');
       _publishPeople();

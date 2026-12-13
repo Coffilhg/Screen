@@ -50,6 +50,7 @@ abstract final class Msg {
   static const welcome = 5;
   static const item = 11; // a chat message, a point or a notice (ChatItem)
   static const people = 12;
+  static const status = 13; // a notice about the picture, or none (record 0009)
 
   // Viewer -> host.
   static const key = 6; // the viewer's one-time public key (record 0006)

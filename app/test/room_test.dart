@@ -314,6 +314,19 @@ void main() {
     expect(bob.currentPeople, contains('Bob'));
   });
 
+  test('a notice about the picture reaches viewers, also late ones', () async {
+    // Record 0009: "Paused: the host's phone locked".
+    final server = await openRoom(password: 's3cret');
+    final alice = await join(server, 'Alice', password: 's3cret');
+    expect(alice.status.value, isNull);
+    server.setStatus('Paused');
+    await _until(() => alice.status.value == 'Paused');
+    final bob = await join(server, 'Bob', password: 's3cret');
+    expect(bob.status.value, 'Paused');
+    server.setStatus(null);
+    await _until(() => alice.status.value == null && bob.status.value == null);
+  });
+
   test('history reaches a viewer who joins later', () async {
     final server = await openRoom(password: 's3cret');
     server.sendHostChat('before you came');
@@ -422,4 +435,13 @@ void main() {
         .transform(const FrameDecoder());
     await expectLater(stream.toList(), throwsA(isA<FormatException>()));
   });
+}
+
+/// Waits (up to five seconds) until [condition] holds.
+Future<void> _until(bool Function() condition) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 5));
+  while (!condition()) {
+    if (DateTime.now().isAfter(deadline)) fail('timed out');
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+  }
 }

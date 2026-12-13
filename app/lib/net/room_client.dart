@@ -29,6 +29,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+
 import 'chat_item.dart';
 import 'connection.dart';
 import 'room_crypto.dart';
@@ -42,6 +44,7 @@ class Welcome {
     required this.you,
     required this.locked,
     required this.history,
+    this.status,
   });
 
   final String room;
@@ -58,6 +61,9 @@ class Welcome {
 
   /// Recent chat, oldest first.
   final List<ChatItem> history;
+
+  /// What the host says about the picture right now, if anything.
+  final String? status;
 }
 
 /// The room that answered is not the one that was picked: its key, and so
@@ -180,6 +186,7 @@ Future<Welcome> joinRoom(
     roomId: roomId,
     you: json['you'] as String? ?? '',
     locked: locked,
+    status: json['status'] as String?,
     history: [
       if (history is List)
         for (final item in history)
@@ -253,6 +260,10 @@ class RoomClient {
 
   /// Everyone in the room (host first), as last heard.
   List<String> currentPeople = const [];
+
+  /// What the host says about the picture, for example that their phone
+  /// locked (record 0009); null when there is nothing to say.
+  late final status = ValueNotifier<String?>(welcome.status);
   final _ended = Completer<String>();
 
   /// New chat messages, points and notices.
@@ -315,6 +326,9 @@ class RoomClient {
             }
           case Msg.offer || Msg.answer || Msg.candidate:
             _signals.add((packet.type, packet.json()));
+          case Msg.status:
+            final text = packet.json()['text'];
+            status.value = text is String && text.isNotEmpty ? text : null;
           case Msg.bye:
             reason = 'The host closed the room';
             return;

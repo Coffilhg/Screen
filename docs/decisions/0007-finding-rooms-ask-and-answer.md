@@ -63,3 +63,14 @@ the ID is computed from the key, nothing in it is trusted.
   network the computer listed the phone's room within seconds, joined it
   with the password and showed its video; the reverse direction also
   worked.
+- 2026-12-14: a second, low-end phone on the same network listed a
+  computer's room only after about a minute (its Wi-Fi let the
+  computer's broadcasts through only now and then, though Screen held the
+  multicast lock), and its own broadcast questions never reached the
+  computer. A direct test announcement from the computer appeared at
+  once. Added: every four seconds the room list also asks each address of
+  its local network directly (assumed /24, private ranges only; 253
+  small packets), since direct packets work both ways.
+- 2026-12-14: with the direct questions, the same low-end phone listed the
+  computer's room about 4 seconds after Screen started (about a minute
+  before).

@@ -30,6 +30,9 @@
 //   one packet that every device on the network receives.
 // - A viewer broadcasts a short question ("any rooms here?") every two
 //   seconds, and every host answers it directly, to that viewer only.
+// - Every four seconds the viewer also puts the question directly to each
+//   address of its local network, for routers that drop broadcasts from
+//   some devices altogether (record 0007).
 // Announcements carry nothing secret, and nothing in them is trusted: the
 // room's ID is computed here from the announced key.
 
@@ -198,6 +201,38 @@ class RoomAnnouncer {
   }
 }
 
+/// Every other address on this device's local networks, assuming the
+/// common home size (/24: only the last number differs). Only private
+/// address ranges; at most a few hundred addresses.
+Future<List<InternetAddress>> _neighbours() async {
+  final result = <InternetAddress>[];
+  try {
+    final interfaces = await NetworkInterface.list(
+      type: InternetAddressType.IPv4,
+    );
+    for (final interface in interfaces) {
+      for (final address in interface.addresses) {
+        final parts = address.address.split('.').map(int.parse).toList();
+        final private =
+            parts[0] == 10 ||
+            (parts[0] == 192 && parts[1] == 168) ||
+            (parts[0] == 172 && parts[1] >= 16 && parts[1] <= 31);
+        if (!private || address.isLoopback) continue;
+        for (var last = 1; last <= 254; last++) {
+          if (last == parts[3]) continue;
+          result.add(
+            InternetAddress('${parts[0]}.${parts[1]}.${parts[2]}.$last'),
+          );
+        }
+        if (result.length > 1000) return result;
+      }
+    }
+  } on SocketException {
+    // No sweep then.
+  }
+  return result;
+}
+
 /// Where to broadcast: the "everyone" address, plus a guess at each local
 /// network's own broadcast address. Some systems only send 255.255.255.255
 /// out of one network adapter, so the guesses help computers with several.
@@ -224,7 +259,14 @@ Future<List<InternetAddress>> broadcastTargets() async {
 
 /// Listens for announcements and keeps the list of rooms.
 class RoomBrowser {
-  RoomBrowser._(this._socket, this._asker, this._askTargets, this._askPort) {
+  RoomBrowser._(
+    this._socket,
+    this._asker,
+    this._askTargets,
+    this._askPort, {
+    // Stored straight into _sweep; callers write `sweep:`.
+    this._sweep = const [],
+  }) {
     // Announcements arrive on the shared port, answers to our questions on
     // the asking socket's own port; both are read the same way.
     for (final socket in [_socket, _asker]) {
@@ -259,6 +301,7 @@ class RoomBrowser {
       asker,
       askTargets ?? await broadcastTargets(),
       askPort,
+      sweep: askTargets == null ? await _neighbours() : const [],
     );
   }
 
@@ -269,6 +312,10 @@ class RoomBrowser {
   final RawDatagramSocket _asker;
   final List<InternetAddress> _askTargets;
   final int _askPort;
+
+  /// Every other address of this device's local networks, asked directly.
+  final List<InternetAddress> _sweep;
+  int _asked = 0;
   Timer? _expiry;
   Timer? _asking;
   final _rooms = <String, FoundRoom>{}; // by key, base64
@@ -286,7 +333,11 @@ class RoomBrowser {
 
   void _ask() {
     final data = utf8.encode(jsonEncode(_question()));
-    for (final target in _askTargets) {
+    // Every second time (every four seconds), also each neighbour directly.
+    final sweep = _asked.isEven;
+    _asked++;
+    final targets = sweep ? [..._askTargets, ..._sweep] : _askTargets;
+    for (final target in targets) {
       try {
         _asker.send(data, target, _askPort);
       } on SocketException {
