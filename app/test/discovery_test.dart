@@ -1,0 +1,122 @@
+/*
+    Screen V0.1.0
+    Copyright © 2026 Coffilhg (Roblox UserId 517222346)
+    SPDX-License-Identifier: AGPL-3.0-or-later
+    https://github.com/Coffilhg/Screen
+*/
+
+// Finding rooms (records 0005 and 0006), with announcements sent to this
+// machine only, on a free port, so the test never touches the real network.
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:screen/net/discovery.dart';
+import 'package:screen/net/room_crypto.dart';
+import 'package:screen/net/room_server.dart';
+
+void main() {
+  final cleanups = <void Function()>[];
+  tearDown(() {
+    for (final cleanup in cleanups.reversed) {
+      cleanup();
+    }
+    cleanups.clear();
+  });
+
+  Future<RoomBrowser> browser() async {
+    final browser = await RoomBrowser.start(port: 0);
+    cleanups.add(browser.stop);
+    return browser;
+  }
+
+  Future<RoomServer> room(String name) async {
+    final server = await RoomServer.open(
+      roomName: name,
+      hostName: 'Host',
+      port: 0,
+    );
+    cleanups.add(() => server.close());
+    return server;
+  }
+
+  Future<void> announce(RoomServer server, RoomBrowser browser) async {
+    final announcer = await RoomAnnouncer.start(
+      server.announcement,
+      port: browser.port,
+      targets: [InternetAddress.loopbackIPv4],
+    );
+    cleanups.add(announcer.stop);
+  }
+
+  test('a room appears with the ID computed from its key', () async {
+    final list = await browser();
+    final server = await room('Living room');
+    final found = list.rooms
+        .firstWhere((rooms) => rooms.isNotEmpty)
+        .timeout(const Duration(seconds: 10));
+    await announce(server, list);
+    final rooms = await found;
+    expect(rooms.single.name, 'Living room');
+    expect(rooms.single.id, server.id);
+    expect(rooms.single.port, server.port);
+    expect(rooms.single.sameName, isFalse);
+  });
+
+  test('an announcement claiming another ID is not believed', () async {
+    final list = await browser();
+    final server = await room('Kitchen');
+    final found = list.rooms
+        .firstWhere((rooms) => rooms.isNotEmpty)
+        .timeout(const Duration(seconds: 10));
+    final socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+    cleanups.add(socket.close);
+    final forged = {...server.announcement(), 'id': 'AAAAAAAA'};
+    socket.send(
+      utf8.encode(jsonEncode(forged)),
+      InternetAddress.loopbackIPv4,
+      list.port,
+    );
+    expect((await found).single.id, server.id);
+  });
+
+  test('two rooms with one name are both shown and flagged', () async {
+    final list = await browser();
+    final first = await room('Office');
+    final second = await room(' office ');
+    final both = list.rooms
+        .firstWhere((rooms) => rooms.length == 2)
+        .timeout(const Duration(seconds: 15));
+    await announce(first, list);
+    await announce(second, list);
+    final rooms = await both;
+    expect(rooms.every((room) => room.sameName), isTrue);
+    expect(rooms.map((room) => room.id).toSet(), {first.id, second.id});
+    expect(await list.nameInUse('OFFICE', listen: Duration.zero), isTrue);
+    expect(await list.nameInUse('Garden', listen: Duration.zero), isFalse);
+  });
+
+  test('a room does not count as taking its own name', () async {
+    final list = await browser();
+    final server = await room('Studio');
+    final found = list.rooms
+        .firstWhere((rooms) => rooms.isNotEmpty)
+        .timeout(const Duration(seconds: 10));
+    await announce(server, list);
+    await found;
+    expect(
+      await list.nameInUse(
+        'studio',
+        ownKey: server.publicKey,
+        listen: Duration.zero,
+      ),
+      isFalse,
+    );
+  });
+
+  test('IDs are long enough to type and read out', () {
+    expect(RoomCrypto.formatId('ABCDEFGH'), 'ABCD-EFGH');
+    expect(RoomCrypto.parseId('abcd efgh'), 'ABCDEFGH');
+  });
+}
