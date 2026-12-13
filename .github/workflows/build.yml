@@ -1,0 +1,235 @@
+# Builds Screen on GitHub's machines so nobody has to build it by hand.
+#
+# It only runs when started by hand: on GitHub open Actions -> Build ->
+# "Run workflow". There you choose which platforms to build and, optionally,
+# a release tag.
+#
+# - Each platform is its own job. If one fails, open the run and press
+#   "Re-run failed jobs": only that platform is built again, the others keep
+#   their results.
+# - If a release tag is given (for example v0.1.0), every platform is built
+#   and, once all of them have succeeded, the tag is created and all builds
+#   are attached to one GitHub release together.
+#
+# macOS and iOS jobs are intentionally absent while the repository is private.
+name: Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      windows:
+        description: Build Windows
+        type: boolean
+        default: true
+      linux:
+        description: Build Linux
+        type: boolean
+        default: true
+      android:
+        description: Build Android
+        type: boolean
+        default: true
+      release_tag:
+        description: "Release tag, e.g. v0.1.0 (builds every platform; leave empty for no release)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: app
+
+jobs:
+  # Static analysis and unit tests: cheap, so every build waits for it.
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      # Stop right away on a malformed tag, before any build time is spent.
+      - name: Validate release tag
+        if: inputs.release_tag != ''
+        working-directory: .
+        env:
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::Release tag must look like v0.1.0 or v0.1.0-alpha.1, got '$TAG'"
+            exit 1
+          fi
+      # actions/checkout cannot fetch this SHA-256 repository (record 0003),
+      # so it is cloned with plain git. The token goes in a request header,
+      # not in the URL, so it is never written into the clone's config.
+      - name: Clone
+        working-directory: .
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git -c "http.extraheader=AUTHORIZATION: basic $auth" \
+            fetch -q --depth=1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: dart format --output=none --set-exit-if-changed .
+      - run: flutter analyze
+      - run: flutter test
+
+  windows:
+    needs: check
+    # A release always contains every platform, whatever boxes were ticked.
+    if: inputs.windows || inputs.release_tag != ''
+    runs-on: windows-latest
+    steps:
+      # actions/checkout cannot fetch this SHA-256 repository (record 0003),
+      # so it is cloned with plain git. The token goes in a request header,
+      # not in the URL, so it is never written into the clone's config.
+      - name: Clone
+        working-directory: .
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git -c "http.extraheader=AUTHORIZATION: basic $auth" \
+            fetch -q --depth=1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter build windows --release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: screen-windows
+          path: app/build/windows/x64/runner/Release
+
+  linux:
+    needs: check
+    if: inputs.linux || inputs.release_tag != ''
+    runs-on: ubuntu-latest
+    steps:
+      # actions/checkout cannot fetch this SHA-256 repository (record 0003),
+      # so it is cloned with plain git. The token goes in a request header,
+      # not in the URL, so it is never written into the clone's config.
+      - name: Clone
+        working-directory: .
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git -c "http.extraheader=AUTHORIZATION: basic $auth" \
+            fetch -q --depth=1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      # Compiler and GTK headers for Flutter's Linux desktop target.
+      - name: Install Linux build dependencies
+        working-directory: .
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            clang cmake ninja-build pkg-config libgtk-3-dev
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter build linux --release
+      # Uploaded artifacts lose the "executable" flag on files, so the bundle
+      # is packed into a tar archive first, which preserves it.
+      - name: Pack bundle
+        run: tar -czf screen-linux-x64.tar.gz -C build/linux/x64/release/bundle .
+      - uses: actions/upload-artifact@v7
+        with:
+          name: screen-linux
+          path: app/screen-linux-x64.tar.gz
+
+  android:
+    needs: check
+    if: inputs.android || inputs.release_tag != ''
+    runs-on: ubuntu-latest
+    steps:
+      # actions/checkout cannot fetch this SHA-256 repository (record 0003),
+      # so it is cloned with plain git. The token goes in a request header,
+      # not in the URL, so it is never written into the clone's config.
+      - name: Clone
+        working-directory: .
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git -c "http.extraheader=AUTHORIZATION: basic $auth" \
+            fetch -q --depth=1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      # One APK per processor type keeps each download small.
+      # Signed with Flutter's debug key for now; a key of our own comes later,
+      # and installing over a build signed with a different key will then
+      # require uninstalling first.
+      - run: flutter build apk --release --split-per-abi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: screen-android
+          path: app/build/app/outputs/flutter-apk/app-*-release.apk
+
+  # Creates the tag and one GitHub release holding all three builds.
+  # Runs only when a tag was given and every build succeeded, so a release
+  # can never end up with a platform missing.
+  release:
+    needs: [windows, linux, android]
+    if: inputs.release_tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # needed to create the tag and the release
+    defaults:
+      run:
+        working-directory: .
+    env:
+      TAG: ${{ inputs.release_tag }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+      - name: Name the files after the tag
+        run: |
+          cd dist
+          (cd screen-windows && zip -qr "../screen-$TAG-windows-x64.zip" .)
+          mv screen-linux/screen-linux-x64.tar.gz "screen-$TAG-linux-x64.tar.gz"
+          # app-arm64-v8a-release.apk -> screen-<tag>-android-arm64-v8a.apk
+          for apk in screen-android/app-*-release.apk; do
+            abi="${apk#screen-android/app-}"
+            mv "$apk" "screen-$TAG-android-${abi%-release.apk}.apk"
+          done
+          ls -l
+      - name: Create tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Screen $TAG" \
+            --generate-notes \
+            --prerelease \
+            "dist/screen-$TAG-windows-x64.zip" \
+            "dist/screen-$TAG-linux-x64.tar.gz" \
+            dist/screen-$TAG-android-*.apk
