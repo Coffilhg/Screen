@@ -75,3 +75,8 @@ The owner's answers (2026-12-13):
   first appears in the list.
 - The strength bar is an estimate. A password can score well and still be
   guessable by someone who knows its owner.
+
+## What we tried
+
+- 2026-12-13: the owner first suggested IDs of about 6 letters. 8 were
+  chosen for the reason above; the owner agreed to keep 8.
