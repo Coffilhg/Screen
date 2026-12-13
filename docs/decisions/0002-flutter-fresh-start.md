@@ -36,6 +36,6 @@ to run on several platforms, like Coffer, under the same policies.
 
 ## Open
 
-- How the screen itself travels (a video stream such as WebRTC, or our own
-  stream of pictures) is not decided yet. It gets its own record.
+- How the screen itself travels: decided in
+  [0005](0005-webrtc-screen-and-room-channel.md) (WebRTC video).
 - Which platforms can share their screen, and which only view.

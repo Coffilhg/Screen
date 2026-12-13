@@ -74,6 +74,7 @@ and is learning Dart, Kotlin and the rest through this project and Coffer.
 |---|---|
 | `app/` | The Flutter app (Android, Windows, Linux, macOS, iOS) |
 | `app/lib/` | Dart code |
+| `app/lib/net/` | The room channel: handshake, encryption, chat, signalling (record [0005](docs/decisions/0005-webrtc-screen-and-room-channel.md)) |
 | `app/test/` | Unit and screen tests (no device needed) |
 | `docs/decisions/` | Architecture decision records |
 | `.github/workflows/build.yml` | CI; starts only by hand |
