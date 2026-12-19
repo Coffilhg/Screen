@@ -8,14 +8,18 @@
 // ignore_for_file: avoid_print (printing the log is the point of this test)
 
 // A diagnostic viewer for a real room on the network: joins it, then logs
-// once a second how many video frames have been decoded and the state of
-// the connection. Used to see what happens when the host's phone screen
-// turns off and on (record 0008).
+// once a second how many video frames have been decoded, the state of the
+// connection, and how the video and sound arrive (route, codec, size,
+// frame rate, bit rate, sound level). Used to see what happens when the
+// host's phone screen turns off and on (record 0008) and to measure the
+// quality (record 0011).
 //
 // Skipped unless told which room to join, through environment variables:
 //   SCREEN_ROOM      address:port of the host, for example <host>:47821
 //   SCREEN_PASSWORD  the room's password (leave unset for an open room)
 //   SCREEN_SECONDS   how long to watch (default 60)
+//   SCREEN_SOUND     1 to play the host's sound here (default off; the
+//                    sound level is only measured while it plays)
 // Then, on a computer:
 //   flutter test integration_test/watch_room_test.dart -d windows
 
@@ -45,7 +49,8 @@ void main() {
         );
         final renderer = RTCVideoRenderer();
         await renderer.initialize();
-        final viewer = ViewerStreaming(client, renderer);
+        final viewer = ViewerStreaming(client, renderer)
+          ..soundOn = Platform.environment['SCREEN_SOUND'] == '1';
         viewer.state.listen((state) => print('state: $state'));
         final seconds = int.parse(
           Platform.environment['SCREEN_SECONDS'] ?? '60',
@@ -57,7 +62,7 @@ void main() {
           print(
             't=${second + 1}s frames=$frames '
             '(+${lastFrames < 0 ? 0 : frames - lastFrames}) '
-            'size=${renderer.videoWidth}x${renderer.videoHeight}',
+            '${await viewer.statsLine()}',
           );
           lastFrames = frames;
         }

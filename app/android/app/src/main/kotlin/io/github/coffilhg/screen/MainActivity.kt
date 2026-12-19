@@ -36,6 +36,7 @@ import android.os.Build
 import android.provider.Settings
 import android.util.Rational
 import android.view.WindowManager
+import com.cloudwebrtc.webrtc.audio.AudioSwitchManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -46,7 +47,8 @@ import io.flutter.plugin.common.MethodChannel
 // - the capture service and its screen events (records 0005, 0009);
 // - the multicast lock, so room announcements arrive (record 0007);
 // - picture-in-picture and the notifications that open it (record 0008);
-// - the points drawn over other apps (record 0010).
+// - the points drawn over other apps (record 0010);
+// - the phone's own sound for viewers (record 0011).
 class MainActivity : FlutterActivity() {
     // Wi-Fi drivers often drop broadcast packets to save battery. Holding a
     // multicast lock asks them to deliver them, so rooms can be found.
@@ -61,6 +63,12 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // flutter_webrtc otherwise treats any sound as a phone call: it
+        // takes the audio focus (pausing the video the host is sharing)
+        // and switches the phone into call mode (viewers' sound from the
+        // earpiece, at call volume). Screen's sound is media, so Android
+        // keeps its normal media handling (record 0011).
+        AudioSwitchManager.setAudioSessionManagementEnabled(false)
         val channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "screen/android")
         this.channel = channel
         ScreenCaptureService.events = { name -> channel.invokeMethod("screenEvent", name) }
@@ -72,10 +80,12 @@ class MainActivity : FlutterActivity() {
                     ScreenCaptureService.start(this) { result.success(null) }
                 }
                 "stopCaptureService" -> {
+                    SoundCapture.stop()
                     ScreenCaptureService.stop(this)
                     Notifications.cancel(this, Notifications.RESUME_ID)
                     result.success(null)
                 }
+                "prepareSound" -> result.success(SoundCapture.prepare())
                 "setMulticastLock" -> {
                     setMulticastLock(call.arguments == true)
                     result.success(null)
@@ -233,6 +243,7 @@ class MainActivity : FlutterActivity() {
         setMulticastLock(false)
         overlay.hide()
         ScreenCaptureService.events = null
+        SoundCapture.stop()
         ScreenCaptureService.stop(this)
         Notifications.cancel(this, Notifications.WATCHING_ID)
         super.onDestroy()

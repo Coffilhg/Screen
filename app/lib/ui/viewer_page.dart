@@ -168,6 +168,32 @@ class _ViewerPageState extends State<ViewerPage> with TickerProviderStateMixin {
       turner: _turner,
       onPip: _pipSupported ? _pip : null,
       controls: (context) => [
+        // `StatefulBuilder` lets just this row redraw when switched,
+        // inside the menu that was built once.
+        StatefulBuilder(
+          builder: (context, redraw) {
+            final streaming = _streaming;
+            final hasSound = streaming?.hasSound ?? false;
+            return SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              secondary: Icon(
+                hasSound && streaming!.soundOn
+                    ? Icons.volume_up
+                    : Icons.volume_off,
+              ),
+              title: const Text('Sound'),
+              subtitle: Text(
+                hasSound
+                    ? 'What the host\'s device is playing.'
+                    : 'The host is not sharing sound.',
+              ),
+              value: hasSound && streaming!.soundOn,
+              onChanged: hasSound
+                  ? (on) => redraw(() => streaming!.soundOn = on)
+                  : null,
+            );
+          },
+        ),
         FilledButton.icon(
           style: FilledButton.styleFrom(
             backgroundColor: Theme.of(context).colorScheme.error,

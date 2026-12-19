@@ -220,6 +220,7 @@ class _HostPageState extends State<HostPage>
             'No password: anyone on this network can watch.',
             style: TextStyle(color: Colors.orange),
           ),
+        _SoundNote(sharing: ScreenCapture.hasSound(_session.stream.value)),
         ValueListenableBuilder<bool>(
           valueListenable: _session.livePoints,
           builder: (context, on, _) => SwitchListTile(
@@ -414,6 +415,37 @@ class _Sharing extends StatelessWidget {
           );
         },
       ),
+    );
+  }
+}
+
+/// Whether viewers hear this device, and why not (record 0011).
+class _SoundNote extends StatelessWidget {
+  const _SoundNote({required this.sharing});
+  final bool sharing;
+
+  @override
+  Widget build(BuildContext context) {
+    final String text;
+    if (sharing) {
+      text = Platform.isAndroid
+          ? 'Viewers hear what this phone plays (media and games), at full '
+                'strength even with your volume down. Calls and '
+                'notifications stay private, and some apps block it.'
+          : 'Viewers hear what this computer plays, except Screen itself.';
+    } else if (Platform.isAndroid) {
+      text =
+          'No sound is shared. Android needs the microphone permission for '
+          'this (Screen never records the microphone itself), and Android '
+          '10 or newer. Stop sharing and share again to be asked again.';
+    } else {
+      text = 'No sound is shared from this device yet.';
+    }
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: Icon(sharing ? Icons.volume_up : Icons.volume_off),
+      title: Text(sharing ? 'Sharing sound' : 'Not sharing sound'),
+      subtitle: Text(text),
     );
   }
 }

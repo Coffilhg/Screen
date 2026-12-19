@@ -11,7 +11,12 @@ about what is on it.
 
 - **Share a screen** with everyone in a room on the same local network. No
   internet, no account, no server in between. The screen travels as video
-  (WebRTC).
+  (WebRTC, over UDP), sized for Wi-Fi: up to 1920 pixels on the longer
+  side, 30 frames per second.
+- **Sound:** viewers hear what the host's device plays, at full strength
+  even with the host's own volume down (Android 10+ and Windows). On
+  Android this needs the microphone permission, although the microphone
+  is never opened. Viewers can switch the sound off in the menu.
 - **Just the stream:** a room shows the shared screen as large as it fits,
   in its own shape. Hold the screen (or press M, or right-click, on a
   computer) for the menu: chat, quick chat, turning the stream, the small

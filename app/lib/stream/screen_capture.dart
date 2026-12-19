@@ -96,10 +96,13 @@ abstract final class ScreenCapture {
         // 2. The visible service, which must run before the capture.
         await AndroidBridge.startCaptureService();
         // 3. The capture itself.
-        return await navigator.mediaDevices.getDisplayMedia({
+        final stream = await navigator.mediaDevices.getDisplayMedia({
           'video': true,
           'audio': false,
         });
+        // 4. The phone's own sound, if Android allows it.
+        await _addPhoneSound(stream);
+        return stream;
       }
       final chosen = screen ?? (await screens()).firstOrNull;
       if (chosen == null) {
@@ -123,6 +126,41 @@ abstract final class ScreenCapture {
       throw CaptureException('The screen could not be captured: $error');
     }
   }
+
+  /// Adds what the phone is playing to [stream] (record 0011). The sound
+  /// track looks like a microphone to flutter_webrtc, but the Android side
+  /// has switched the microphone off and feeds it the playback capture
+  /// instead. The first time, Android asks for the microphone permission,
+  /// which playback capture needs. Refused, or on Android 9 and older,
+  /// sharing goes on without sound.
+  static Future<void> _addPhoneSound(MediaStream stream) async {
+    try {
+      if (!await AndroidBridge.prepareSound()) return;
+      final sound = await navigator.mediaDevices.getUserMedia({
+        // Voice-call cleaning would treat music as noise and change its
+        // loudness, so all of it is off: viewers hear the sound as it is.
+        'audio': {
+          'mandatory': {
+            'googEchoCancellation': false,
+            'googNoiseSuppression': false,
+            'googAutoGainControl': false,
+            'googHighpassFilter': false,
+          },
+        },
+      });
+      final track = sound.getAudioTracks().firstOrNull;
+      // The track moves into the screen's stream, so the viewers get one
+      // stream with both. `sound` itself is left alone: releasing it would
+      // also release the track.
+      if (track != null) await stream.addTrack(track);
+    } catch (_) {
+      // Most likely the permission was refused: video only.
+    }
+  }
+
+  /// Whether [stream] carries sound.
+  static bool hasSound(MediaStream stream) =>
+      stream.getAudioTracks().isNotEmpty;
 
   /// Stops capturing and, on Android, the visible service, unless
   /// [keepService] (a new capture is about to replace this one).

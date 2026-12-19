@@ -26,12 +26,31 @@
 // "widget": a small description of part of the screen. Widgets are nested
 // inside each other; `runApp` takes the outermost one and shows it.
 
+import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'ui/home_page.dart';
 
 /// Dart starts every program at a top-level function called `main`.
-void main() {
+/// `async` lets it wait (`await`) for set-up before the app is shown.
+Future<void> main() async {
+  // Needed before talking to platform code ahead of `runApp`.
+  WidgetsFlutterBinding.ensureInitialized();
+  // WebRTC's sound settings can only be chosen before its first use
+  // (record 0011). On Android:
+  // - the viewers' sound plays as media (the media volume, the
+  //   loudspeaker or headphones), not as a call through the earpiece;
+  // - two channels, and none of the phone's voice-call processing.
+  // Elsewhere these options are ignored.
+  await WebRTC.initialize(
+    options: {
+      'bypassVoiceProcessing': true,
+      'androidAudioConfiguration': {
+        'androidAudioAttributesUsageType': 'media',
+        'androidAudioAttributesContentType': 'movie',
+      },
+    },
+  );
   runApp(const ScreenApp());
 }
 

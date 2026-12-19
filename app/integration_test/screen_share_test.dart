@@ -47,7 +47,8 @@ void main() {
       );
       final renderer = RTCVideoRenderer();
       await renderer.initialize();
-      final viewer = ViewerStreaming(client, renderer);
+      // Muted: the sound would otherwise play on this computer.
+      final viewer = ViewerStreaming(client, renderer)..soundOn = false;
       final states = <String>[];
       viewer.state.listen(states.add);
 
@@ -58,6 +59,9 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 200));
       }
       final width = renderer.videoWidth, height = renderer.videoHeight;
+      // The computer's own sound travels with the picture (record 0011).
+      final hostSound = ScreenCapture.hasSound(stream);
+      final viewerSound = viewer.hasSound;
 
       // Sharing starts again (as after a phone's lock screen, record 0009):
       // a new capture replaces the old one in the same connection, and the
@@ -84,6 +88,8 @@ void main() {
         reason: 'no video arrived; states: $states',
       );
       expect(height, greaterThan(0));
+      expect(hostSound, isTrue, reason: 'the capture has no sound track');
+      expect(viewerSound, isTrue, reason: 'no sound track reached the viewer');
       expect(
         after,
         greaterThan(before),

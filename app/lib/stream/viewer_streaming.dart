@@ -31,11 +31,26 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../net/connection.dart';
 import '../net/room_client.dart';
+import 'host_streaming.dart' show peerConfiguration;
+import 'link_stats.dart';
+import 'sdp.dart';
+
+/// A viewer built with `--dart-define=SCREEN_STATS=true` writes its
+/// connection figures to the system log every two seconds (record 0011).
+const _logStats = bool.fromEnvironment('SCREEN_STATS');
 
 class ViewerStreaming {
   ViewerStreaming(this._client, this.renderer) {
     _subscription = _client.signals.listen(_onSignal);
+    if (_logStats) {
+      _logger = Timer.periodic(const Duration(seconds: 2), (_) async {
+        // ignore: avoid_print
+        print('screen-stats viewer: ${await statsLine()}');
+      });
+    }
   }
+
+  Timer? _logger;
 
   final RoomClient _client;
 
@@ -43,7 +58,10 @@ class ViewerStreaming {
   final RTCVideoRenderer renderer;
   late final StreamSubscription<(int, Map<String, dynamic>)> _subscription;
   RTCPeerConnection? _connection;
+  LinkStats? _stats;
   final _early = <RTCIceCandidate>[];
+  final _sound = <MediaStreamTrack>[];
+  bool _soundOn = true;
   final _state = StreamController<String>.broadcast();
 
   /// Short status lines for the screen ("Connecting…", "Connected", …).
@@ -55,8 +73,10 @@ class ViewerStreaming {
       if (type == Msg.offer) {
         await _answer(data);
       } else if (type == Msg.candidate) {
+        final text = data['candidate'] as String?;
+        if (text != null && isTcpCandidate(text)) return; // UDP only
         final candidate = RTCIceCandidate(
-          data['candidate'] as String?,
+          text,
           data['sdpMid'] as String?,
           data['sdpMLineIndex'] as int?,
         );
@@ -75,11 +95,15 @@ class ViewerStreaming {
   Future<void> _answer(Map<String, dynamic> offer) async {
     _report('Connecting…');
     await _connection?.close();
-    final connection = await createPeerConnection({
-      'iceServers': <Map<String, dynamic>>[],
-      'sdpSemantics': 'unified-plan',
-    });
+    _sound.clear();
+    final connection = await createPeerConnection(peerConfiguration);
     connection.onTrack = (event) {
+      // The host's sound plays by itself as soon as it arrives; muting
+      // only switches this viewer's copy off.
+      if (event.track.kind == 'audio') {
+        _sound.add(event.track);
+        event.track.enabled = _soundOn;
+      }
       if (event.streams.isNotEmpty) renderer.srcObject = event.streams.first;
     };
     connection.onConnectionState = (state) {
@@ -95,7 +119,8 @@ class ViewerStreaming {
       }
     };
     connection.onIceCandidate = (candidate) {
-      if (candidate.candidate == null) return;
+      final text = candidate.candidate;
+      if (text == null || isTcpCandidate(text)) return;
       _client.sendSignal(Msg.candidate, {
         'candidate': candidate.candidate,
         'sdpMid': candidate.sdpMid,
@@ -106,6 +131,7 @@ class ViewerStreaming {
       RTCSessionDescription(offer['sdp'] as String?, offer['type'] as String?),
     );
     _connection = connection;
+    _stats = LinkStats(connection, sending: false);
     for (final candidate in _early) {
       await connection.addCandidate(candidate);
     }
@@ -117,6 +143,23 @@ class ViewerStreaming {
       'sdp': answer.sdp,
     });
   }
+
+  /// Whether the host's sound plays here. On by default.
+  bool get soundOn => _soundOn;
+
+  set soundOn(bool on) {
+    _soundOn = on;
+    for (final track in _sound) {
+      track.enabled = on;
+    }
+  }
+
+  /// Whether the host sends sound at all (known once the video is set up).
+  bool get hasSound => _sound.isNotEmpty;
+
+  /// One line on how the connection is doing, for diagnostics.
+  Future<String> statsLine() async =>
+      await _stats?.line() ?? 'not connected yet';
 
   /// How many video frames have been decoded so far (0 before the video
   /// starts). For diagnostics: a number that stops growing is a frozen
@@ -138,9 +181,11 @@ class ViewerStreaming {
   }
 
   Future<void> close() async {
+    _logger?.cancel();
     await _subscription.cancel();
     await _connection?.close();
     _connection = null;
+    _stats = null;
     await _state.close();
   }
 }

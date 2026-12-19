@@ -14,6 +14,10 @@
     <!-- "Show points live": drawing points over other apps (record 0010).
          Only granted if the user allows it in Android's settings. -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+    <!-- The phone's own sound for viewers (record 0011). Android asks for
+         the microphone permission for this "playback capture", although
+         Screen never opens the microphone itself. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <application
         android:label="Screen"
         android:name="${applicationName}"

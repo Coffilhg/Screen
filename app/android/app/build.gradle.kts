@@ -47,3 +47,11 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // WebRTC's Android library, for SoundCapture.kt (record 0011). The
+    // flutter_webrtc plugin already ships it in the app; "compileOnly" only
+    // lets our code name its classes. Keep the version equal to the one in
+    // flutter_webrtc's own android/build.gradle (1.7.0: 150.7871.09).
+    compileOnly("io.github.webrtc-sdk:android:150.7871.09")
+}

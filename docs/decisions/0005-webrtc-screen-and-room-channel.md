@@ -97,3 +97,10 @@ Packages looked up on 2026-12-13 (pub.dev):
   signalling only after its video renderer was ready, so an offer sent
   right after joining was dropped and the video never started. The
   client now keeps signalling until its one listener arrives.
+- 2026-12-19: the owner asked why TCP was used and asked for UDP for
+  sound and video, TCP for chat and points. That was already the split:
+  only the room channel is TCP; WebRTC's media went over UDP, measured on
+  the devices (the route in use was "udp host"). WebRTC can also fall back
+  to TCP routes, so those are now turned off and dropped from the
+  signalling: sound and video are UDP only. See
+  [0011](0011-quality-and-sound.md).

@@ -80,6 +80,12 @@ abstract final class AndroidBridge {
 
   static Future<void> stopCaptureService() => _call('stopCaptureService');
 
+  /// Points WebRTC's sound at what the phone is playing (record 0011).
+  /// Call after each screen capture starts, before the sound track is
+  /// made. False where that is not possible (before Android 10).
+  static Future<bool> prepareSound() async =>
+      await _call<bool>('prepareSound') ?? false;
+
   /// Asks the Wi-Fi to deliver broadcast packets (room announcements).
   static Future<void> setMulticastLock(bool on) =>
       _call('setMulticastLock', on);

@@ -11,7 +11,9 @@ dependencies:
   cryptography: ^2.9.0
   flutter:
     sdk: flutter
-  flutter_webrtc: ^1.7.0
+  # Exactly this version: the Android sound reaches into its insides
+  # (record 0011, SoundCapture.kt). Check that file before updating.
+  flutter_webrtc: 1.7.0
   material_ui: ^1.1.0
   shared_preferences: ^2.5.6
 
