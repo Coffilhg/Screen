@@ -45,6 +45,7 @@ class Welcome {
     required this.locked,
     required this.history,
     this.status,
+    this.picture,
   });
 
   final String room;
@@ -64,6 +65,9 @@ class Welcome {
 
   /// What the host says about the picture right now, if anything.
   final String? status;
+
+  /// The host's picture settings, if the host sent them (record 0012).
+  final Map<String, dynamic>? picture;
 }
 
 /// The room that answered is not the one that was picked: its key, and so
@@ -187,6 +191,9 @@ Future<Welcome> joinRoom(
     you: json['you'] as String? ?? '',
     locked: locked,
     status: json['status'] as String?,
+    picture: json['picture'] is Map<String, dynamic>
+        ? json['picture'] as Map<String, dynamic>
+        : null,
     history: [
       if (history is List)
         for (final item in history)
@@ -264,6 +271,10 @@ class RoomClient {
   /// What the host says about the picture, for example that their phone
   /// locked (record 0009); null when there is nothing to say.
   late final status = ValueNotifier<String?>(welcome.status);
+
+  /// The host's picture settings as sent (size, frame rate, priority;
+  /// record 0012); null if the host has not said.
+  late final picture = ValueNotifier<Map<String, dynamic>?>(welcome.picture);
   final _ended = Completer<String>();
 
   /// New chat messages, points and notices.
@@ -329,6 +340,8 @@ class RoomClient {
           case Msg.status:
             final text = packet.json()['text'];
             status.value = text is String && text.isNotEmpty ? text : null;
+          case Msg.picture:
+            picture.value = packet.json();
           case Msg.bye:
             reason = 'The host closed the room';
             return;

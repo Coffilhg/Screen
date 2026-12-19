@@ -151,6 +151,10 @@ class RoomServer {
   /// What viewers are told about the picture right now, for example that
   /// the host's phone locked (record 0009); null when all is well.
   String? _status;
+
+  /// The host's picture settings (size, frame rate, priority), shown to
+  /// viewers (record 0012); null until the host sets them.
+  Map<String, Object?>? _picture;
   final _history = <ChatItem>[];
   final _failures = <String, _Failures>{}; // by network address
   bool _open = true;
@@ -230,6 +234,18 @@ class RoomServer {
   }
 
   String? get status => _status;
+
+  /// Tells every viewer the host's picture settings. Viewers who join
+  /// later are told too.
+  void setPicture(Map<String, Object?> settings) {
+    _picture = settings;
+    for (final viewer in _viewers.values) {
+      viewer.connection.sendJson(Msg.picture, settings).ignore();
+    }
+  }
+
+  /// A viewer's name by their id, or null if they left.
+  String? viewerName(String id) => _viewers[id]?.info.name;
 
   /// Sends WebRTC signalling to one viewer. Ignored if they already left.
   Future<void> sendSignal(
@@ -357,6 +373,7 @@ class RoomServer {
         'host': hostName,
         'you': self.id,
         'status': _status,
+        'picture': _picture,
         'history': [for (final item in _history) item.toJson()],
       });
       viewer = self;

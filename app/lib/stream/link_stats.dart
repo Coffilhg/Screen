@@ -22,10 +22,10 @@
     Stars are appreciated!
 */
 
-// A one-line summary of how one WebRTC connection is doing: how the video
-// travels and what arrives (record 0011). For diagnostics only: the
-// diagnostic viewer prints it, and a host built with
-// `--dart-define=SCREEN_STATS=true` writes it to the system log.
+// How one WebRTC connection is doing: the route, WebRTC's estimate of the
+// bandwidth, and the picture and sound that go out or arrive (records
+// 0011, 0012). The host shows it as the bandwidth bar and uses it for
+// Auto; viewers see what arrives; the diagnostic builds log it as a line.
 
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
@@ -45,6 +45,100 @@ Future<(int, int)?> sourceSize(RTCPeerConnection connection) async {
   return null;
 }
 
+/// One reading of a connection. Rates are in bits per second; any part
+/// may be null while WebRTC does not know it yet.
+class LinkReading {
+  const LinkReading({
+    this.route,
+    this.estimate,
+    this.videoRate,
+    this.audioRate,
+    this.target,
+    this.width,
+    this.height,
+    this.sourceWidth,
+    this.sourceHeight,
+    this.fps,
+    this.limit,
+    this.codec,
+    this.engine,
+    this.lost,
+    this.audioLevel,
+    this.keyFrames,
+    this.frames,
+  });
+
+  /// "udp host": the protocol and kind of route in use; null before the
+  /// connection is up.
+  final String? route;
+
+  /// WebRTC's estimate of what the route can carry from this side
+  /// ("available outgoing bitrate"): the upper bound the host sees.
+  final num? estimate;
+  final num? videoRate;
+  final num? audioRate;
+
+  /// What the video encoder is aiming for right now (host only).
+  final num? target;
+  final int? width, height;
+
+  /// The captured picture before scaling (host only).
+  final int? sourceWidth, sourceHeight;
+  final num? fps;
+
+  /// Why WebRTC lowered the size or frame rate: "none", "bandwidth",
+  /// "cpu" or "other" (host only).
+  final String? limit;
+  final String? codec, engine;
+  final int? lost;
+  final num? audioLevel;
+
+  /// Full pictures ("key frames") sent or received so far, and all frames.
+  /// Every other frame only carries what changed since the one before.
+  final int? keyFrames, frames;
+
+  /// Video and sound together.
+  num? get rate => videoRate == null && audioRate == null
+      ? null
+      : (videoRate ?? 0) + (audioRate ?? 0);
+
+  /// Share of the estimated bandwidth in use (0.85 = 85%).
+  double? get share {
+    final rate = this.rate, estimate = this.estimate;
+    if (rate == null || estimate == null || estimate <= 0) return null;
+    return rate / estimate;
+  }
+
+  /// For example: "udp host (room 5.1 Mbit/s) · sound 128 kbit/s ·
+  /// video/H264 c2.qti.avc.encoder · 886x1920 of 1080x2340 · 30 fps ·
+  /// 4.5 Mbit/s · aim 4.6 Mbit/s · limit none".
+  String line() {
+    final parts = <String>[
+      route == null
+          ? 'no route yet'
+          : '$route${estimate == null ? '' : ' (room ${bits(estimate)})'}',
+      'sound ${bits(audioRate)}'
+          '${audioLevel == null ? '' : ' level ${audioLevel!.toStringAsFixed(3)}'}',
+      '${codec ?? '?'} ${engine ?? ''}'.trim(),
+      '${width}x$height'
+          '${sourceWidth == null ? '' : ' of ${sourceWidth}x$sourceHeight'}',
+      '${fps?.round() ?? '?'} fps',
+      bits(videoRate),
+      if (target != null) 'aim ${bits(target)}',
+      if (limit != null) 'limit $limit',
+      if (lost != null) 'lost $lost',
+      if (keyFrames != null) 'full $keyFrames of ${frames ?? '?'}',
+    ];
+    return parts.join(' · ');
+  }
+
+  static String bits(num? bits) => bits == null
+      ? '? bit/s'
+      : bits >= 1000000
+      ? '${(bits / 1000000).toStringAsFixed(1)} Mbit/s'
+      : '${(bits / 1000).round()} kbit/s';
+}
+
 class LinkStats {
   LinkStats(this._connection, {required this.sending});
 
@@ -58,9 +152,9 @@ class LinkStats {
   num? _audioBytes;
   DateTime? _at;
 
-  /// For example: "udp host · video/VP8 c2.qti.vp8.encoder · 1080x2340 ·
-  /// 30 fps · 6.1 Mbit/s · limit none · sound 96 kbit/s".
-  Future<String> line() async {
+  Future<String> line() async => (await read()).line();
+
+  Future<LinkReading> read() async {
     final reports = await _connection.getStats();
     final byId = {for (final report in reports) report.id: report.values};
     final now = DateTime.now();
@@ -68,96 +162,84 @@ class LinkStats {
         ? null
         : now.difference(_at!).inMilliseconds / 1000;
     _at = now;
-    final parts = <String>[_transport(reports, byId)];
 
     final rtp = sending ? 'outbound-rtp' : 'inbound-rtp';
     final bytesKey = sending ? 'bytesSent' : 'bytesReceived';
+    Map<dynamic, dynamic>? video, audio, source;
     for (final report in reports) {
-      if (report.type != rtp) continue;
       final values = report.values;
-      final bytes = values[bytesKey];
-      if (values['kind'] == 'video') {
-        final codec = byId[values['codecId']]?['mimeType'] ?? '?';
-        final engine =
-            values[sending ? 'encoderImplementation' : 'decoderImplementation'];
-        parts
-          ..add('$codec ${engine ?? ''}'.trim())
-          ..add(
-            '${values['frameWidth']}x${values['frameHeight']}'
-            '${sending ? ' of ${_source(reports)}' : ''}',
-          )
-          ..add('${_whole(values['framesPerSecond'])} fps')
-          ..add(_rate(bytes, _videoBytes, seconds));
-        if (sending) {
-          final target = values['targetBitrate'];
-          if (target is num) parts.add('aim ${_bits(target)}');
-          parts.add('limit ${values['qualityLimitationReason'] ?? '?'}');
-        } else {
-          parts.add('lost ${values['packetsLost'] ?? 0}');
-        }
-        if (bytes is num) _videoBytes = bytes;
-      } else if (values['kind'] == 'audio') {
-        final level = values['audioLevel'];
-        parts.add(
-          'sound ${_rate(bytes, _audioBytes, seconds)}'
-          '${level is num ? ' level ${level.toStringAsFixed(3)}' : ''}',
-        );
-        if (bytes is num) _audioBytes = bytes;
+      if (report.type == rtp && values['kind'] == 'video') video = values;
+      if (report.type == rtp && values['kind'] == 'audio') audio = values;
+      if (report.type == 'media-source' && values['kind'] == 'video') {
+        source = values;
       }
     }
-    return parts.join(' · ');
+    final videoBytes = video?[bytesKey];
+    final audioBytes = audio?[bytesKey];
+    final videoRate = _rate(videoBytes, _videoBytes, seconds);
+    final audioRate = _rate(audioBytes, _audioBytes, seconds);
+    if (videoBytes is num) _videoBytes = videoBytes;
+    if (audioBytes is num) _audioBytes = audioBytes;
+
+    final pair = _pair(reports, byId);
+    final local = byId[pair?['localCandidateId']];
+    return LinkReading(
+      route: local == null
+          ? null
+          : '${local['protocol']} ${local['candidateType']}',
+      estimate: _number(pair?['availableOutgoingBitrate']),
+      videoRate: videoRate,
+      audioRate: audioRate,
+      target: sending ? _number(video?['targetBitrate']) : null,
+      width: _int(video?['frameWidth']),
+      height: _int(video?['frameHeight']),
+      sourceWidth: _int(source?['width']),
+      sourceHeight: _int(source?['height']),
+      fps: _number(video?['framesPerSecond']),
+      limit: sending ? _text(video?['qualityLimitationReason']) : null,
+      codec: _text(byId[video?['codecId']]?['mimeType']),
+      engine: _text(
+        video?[sending ? 'encoderImplementation' : 'decoderImplementation'],
+      ),
+      lost: sending ? null : _int(video?['packetsLost']),
+      audioLevel: sending ? null : _number(audio?['audioLevel']),
+      keyFrames: _int(
+        video?[sending ? 'keyFramesEncoded' : 'keyFramesDecoded'],
+      ),
+      frames: _int(video?[sending ? 'framesEncoded' : 'framesDecoded']),
+    );
   }
 
-  // "udp host": the protocol and kind of route of the pair in use.
-  static String _transport(
+  // The pair of addresses in use.
+  static Map<dynamic, dynamic>? _pair(
     List<StatsReport> reports,
     Map<String, Map<dynamic, dynamic>> byId,
   ) {
-    Map<dynamic, dynamic>? pair;
     for (final report in reports) {
       if (report.type == 'transport') {
-        pair = byId[report.values['selectedCandidatePairId']];
+        final pair = byId[report.values['selectedCandidatePairId']];
+        if (pair != null) return pair;
       }
     }
-    if (pair == null) {
-      for (final report in reports) {
-        final values = report.values;
-        if (report.type == 'candidate-pair' &&
-            values['state'] == 'succeeded' &&
-            values['nominated'] == true) {
-          pair = values;
-        }
-      }
-    }
-    final local = byId[pair?['localCandidateId']];
-    if (local == null) return 'no route yet';
-    // WebRTC's own estimate of what the route can carry right now.
-    final room = pair?['availableOutgoingBitrate'];
-    return '${local['protocol']} ${local['candidateType']}'
-        '${room is num ? ' (room ${_bits(room)})' : ''}';
-  }
-
-  static String _source(List<StatsReport> reports) {
     for (final report in reports) {
       final values = report.values;
-      if (report.type == 'media-source' && values['kind'] == 'video') {
-        return '${values['width']}x${values['height']}';
+      if (report.type == 'candidate-pair' &&
+          values['state'] == 'succeeded' &&
+          values['nominated'] == true) {
+        return values;
       }
     }
-    return '?';
+    return null;
   }
 
-  static String _whole(Object? value) =>
-      value is num ? value.round().toString() : '?';
+  static num? _number(Object? value) => value is num ? value : null;
+  static String? _text(Object? value) => value is String ? value : null;
+  static int? _int(Object? value) => value is num ? value.toInt() : null;
 
-  static String _rate(Object? bytes, num? before, double? seconds) {
+  static num? _rate(Object? bytes, num? before, double? seconds) {
     if (bytes is! num || before == null || seconds == null || seconds <= 0) {
-      return '? bit/s';
+      return null;
     }
-    return _bits((bytes - before) * 8 / seconds);
+    return (bytes - before) * 8 / seconds;
   }
-
-  static String _bits(num bits) => bits >= 1000000
-      ? '${(bits / 1000000).toStringAsFixed(1)} Mbit/s'
-      : '${(bits / 1000).round()} kbit/s';
 }

@@ -27,6 +27,7 @@
 // the phone locks (record 0009) and "Show points live" (record 0010).
 
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
@@ -38,6 +39,7 @@ import '../platform/android_bridge.dart';
 import '../platform/features.dart';
 import 'host_streaming.dart';
 import 'screen_capture.dart';
+import 'stream_settings.dart';
 
 class HostSession {
   HostSession._(
@@ -47,7 +49,11 @@ class HostSession {
     this._streaming,
     this._screen,
     this._screenIndex,
-  ) : stream = ValueNotifier(stream) {
+    StreamSettings settings,
+  ) : stream = ValueNotifier(stream),
+      settings = ValueNotifier(settings),
+      _captureRate = settings.maxFramerate {
+    server.setPicture(settings.toJson());
     _subscriptions = [
       AndroidBridge.screenEvents.listen(_onScreenEvent),
       AndroidBridge.notificationActions.listen((action) {
@@ -65,8 +71,12 @@ class HostSession {
     required String password,
     ScreenChoice? screen,
     int screenIndex = 0,
+    StreamSettings settings = const StreamSettings(),
   }) async {
-    final stream = await ScreenCapture.start(screen: screen);
+    final stream = await ScreenCapture.start(
+      screen: screen,
+      frameRate: settings.maxFramerate,
+    );
     try {
       final server = await RoomServer.open(
         roomName: roomName,
@@ -78,9 +88,10 @@ class HostSession {
         server,
         announcer,
         stream,
-        HostStreaming(server, stream),
+        HostStreaming(server, stream, settings),
         screen,
         screenIndex,
+        settings,
       );
     } catch (_) {
       await ScreenCapture.stop(stream);
@@ -104,6 +115,44 @@ class HostSession {
 
   /// Whether points are drawn over the host's screen (record 0010).
   final livePoints = ValueNotifier<bool>(false);
+
+  /// The host's picture settings: size, frame rate, priority (record
+  /// 0012). Change them with [applySettings].
+  final ValueNotifier<StreamSettings> settings;
+
+  /// How often a computer's screen is captured right now.
+  int _captureRate;
+
+  /// Each viewer's connection, for the bandwidth bar.
+  ValueListenable<List<ViewerLink>> get links => _streaming.links;
+
+  /// Uses [next] from now on: for every viewer at once, remembered on this
+  /// device for the next time, and shown to the viewers. A computer whose
+  /// capture runs at another frame rate captures again.
+  Future<void> applySettings(StreamSettings next) async {
+    if (_closed || next == settings.value) return;
+    settings.value = next;
+    server.setPicture(next.toJson());
+    await _streaming.apply(next);
+    next.save().ignore();
+    if (!Platform.isAndroid && next.maxFramerate != _captureRate) {
+      _captureRate = next.maxFramerate;
+      await _recapture();
+    }
+  }
+
+  // A new capture in place of the running one, in the same connections.
+  Future<void> _recapture() async {
+    final fresh = await ScreenCapture.start(
+      screen: _screen,
+      keepService: true,
+      frameRate: _captureRate,
+    );
+    final old = stream.value;
+    await _streaming.replaceStream(fresh);
+    stream.value = fresh;
+    await ScreenCapture.stop(old, keepService: true);
+  }
 
   // --- The phone locking (record 0009) ------------------------------------
 
@@ -144,11 +193,7 @@ class HostSession {
   /// [CaptureException] if the user says no; the room stays open.
   Future<void> resume() async {
     if (_closed) return;
-    final fresh = await ScreenCapture.start(screen: _screen, keepService: true);
-    final old = stream.value;
-    await _streaming.replaceStream(fresh);
-    stream.value = fresh;
-    await ScreenCapture.stop(old, keepService: true);
+    await _recapture();
     needsResume.value = false;
     server.setStatus(null);
   }

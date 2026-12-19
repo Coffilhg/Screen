@@ -23,18 +23,24 @@
 */
 
 // The WebRTC side of hosting (record 0005): one connection per viewer,
-// carrying the captured screen. All the setup messages ("signalling") go
-// through the room's encrypted channel, which ties the video to the room's
-// key and password.
+// carrying the captured screen and sound. All the setup messages
+// ("signalling") go through the room's encrypted channel, which ties the
+// video to the room's key and password.
+//
+// Every two seconds it also reads each connection's figures: they feed the
+// host's bandwidth bar, and in Auto they keep the video under a share of
+// the estimated bandwidth (records 0011, 0012).
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../net/connection.dart';
 import '../net/room_server.dart';
 import 'link_stats.dart';
 import 'sdp.dart';
+import 'stream_settings.dart';
 
 /// Every connection's settings, on both sides (viewer_streaming.dart).
 const peerConfiguration = <String, dynamic>{
@@ -52,19 +58,43 @@ const peerConfiguration = <String, dynamic>{
 /// viewer's connection figures to the system log every two seconds.
 const _logStats = bool.fromEnvironment('SCREEN_STATS');
 
+/// One viewer's connection, as the host's bandwidth bar shows it.
+class ViewerLink {
+  const ViewerLink(this.name, this.reading);
+  final String name;
+  final LinkReading reading;
+}
+
 class HostStreaming {
-  HostStreaming(this._server, this._stream) {
+  HostStreaming(this._server, this._stream, [StreamSettings? settings])
+    : _settings = settings ?? const StreamSettings() {
     _subscriptions = [
       _server.joined.listen((viewer) => _connect(viewer.id)),
       _server.left.listen((viewer) => _disconnect(viewer.id)),
       _server.signals.listen(_onSignal),
     ];
+    _timer = Timer.periodic(const Duration(seconds: 2), (_) => _check());
   }
 
   final RoomServer _server;
   MediaStream _stream;
+  StreamSettings _settings;
   late final List<StreamSubscription<Object?>> _subscriptions;
+  late final Timer _timer;
   final _connections = <String, _Peer>{};
+  bool _checking = false;
+
+  /// Each viewer's connection, every two seconds (empty with nobody
+  /// watching).
+  final links = ValueNotifier<List<ViewerLink>>(const []);
+
+  /// Applies the host's new picture settings to every viewer at once.
+  Future<void> apply(StreamSettings settings) async {
+    _settings = settings;
+    for (final peer in _connections.values.toList()) {
+      await peer.configure(settings);
+    }
+  }
 
   Future<void> _connect(String viewerId) async {
     try {
@@ -73,21 +103,20 @@ class HostStreaming {
       _connections[viewerId] = peer;
       for (final track in _stream.getTracks()) {
         final sender = await connection.addTrack(track, _stream);
-        peer.senders.add(sender);
         if (track.kind == 'video') {
-          await _tune(sender, bitrate: 8000000, framerate: 30); // 8 Mbit/s
-          _fitSize(viewerId, peer, sender).ignore();
+          peer.video = sender;
         } else {
-          await _tune(sender, bitrate: 128000); // 128 kbit/s, as in sdp.dart
+          peer.audio = sender;
+          await _limitSound(sender);
         }
       }
-      if (_logStats) peer.logEvery(const Duration(seconds: 2), viewerId);
+      await peer.configure(_settings);
       // Network routes found by WebRTC go to the viewer as they turn up.
       connection.onIceCandidate = (candidate) {
         final text = candidate.candidate;
         if (text == null || isTcpCandidate(text)) return;
         _server.sendSignal(viewerId, Msg.candidate, {
-          'candidate': candidate.candidate,
+          'candidate': text,
           'sdpMid': candidate.sdpMid,
           'sdpMLineIndex': candidate.sdpMLineIndex,
         });
@@ -105,67 +134,46 @@ class HostStreaming {
     }
   }
 
-  /// Settings for a local network (owner's report 2026-12-14: poor
-  /// quality and frame rate on viewers). By default WebRTC treats a shared
-  /// screen as "keep the resolution, drop frames" and caps the bit rate
-  /// for the internet. On a home network there is room for much more, and
-  /// smooth motion matters as much as sharpness (record 0011).
-  Future<void> _tune(
-    RTCRtpSender sender, {
-    required int bitrate,
-    int? framerate,
-  }) async {
+  // Sound needs little: 128 kbit/s, as asked for in sdp.dart.
+  static Future<void> _limitSound(RTCRtpSender sender) async {
     try {
       final parameters = sender.parameters;
-      if (framerate != null) {
-        parameters.degradationPreference = RTCDegradationPreference.BALANCED;
-      }
       for (final encoding in parameters.encodings ?? <RTCRtpEncoding>[]) {
-        encoding.maxBitrate = bitrate;
-        if (framerate != null) {
-          encoding.maxFramerate = framerate;
-          encoding.scaleResolutionDownBy = 1.0;
-        }
+        encoding.maxBitrate = 128000;
       }
       await sender.setParameters(parameters);
     } catch (_) {
-      // Older systems may refuse a setting; the defaults still work.
+      // Refused: Opus's own limit still applies.
     }
   }
 
-  /// The longest side of the picture viewers get, in pixels (record 0011).
-  /// Measured on a phone sharing 1080x2340: the Wi-Fi carried about 3-6
-  /// Mbit/s, thin for that many pixels, and cheaper phones' hardware
-  /// decoders often stop at 1920. Fewer pixels give each one more of the
-  /// data, so the picture is cleaner, and every viewer can decode it.
-  static const maxSide = 1920;
-
-  /// Scales the picture down to [maxSide] once its size is known. The
-  /// size comes from WebRTC's own figures for the capture, which work the
-  /// same for a phone and a computer screen of any size.
-  Future<void> _fitSize(
-    String viewerId,
-    _Peer peer,
-    RTCRtpSender sender,
-  ) async {
-    for (var tries = 0; tries < 40; tries++) {
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-      if (_connections[viewerId] != peer) return; // the viewer left
-      final size = await sourceSize(peer.connection);
-      if (size == null) continue;
-      final (width, height) = size;
-      final longest = width > height ? width : height;
-      final scale = longest > maxSide ? longest / maxSide : 1.0;
-      try {
-        final parameters = sender.parameters;
-        for (final encoding in parameters.encodings ?? <RTCRtpEncoding>[]) {
-          encoding.scaleResolutionDownBy = scale;
+  /// Reads every connection's figures, adjusts each to them (the size once
+  /// the capture's size is known; in Auto, the bit rate), and updates
+  /// [links].
+  Future<void> _check() async {
+    if (_checking) return; // the previous round is still running
+    _checking = true;
+    try {
+      final result = <ViewerLink>[];
+      for (final MapEntry(key: id, value: peer)
+          in _connections.entries.toList()) {
+        final LinkReading reading;
+        try {
+          reading = await peer.stats.read();
+        } catch (_) {
+          continue; // closed meanwhile
         }
-        await sender.setParameters(parameters);
-      } catch (_) {
-        // Refused: the full size still works.
+        if (_logStats) {
+          // `print` reaches the system log (logcat on Android) in any build.
+          // ignore: avoid_print
+          print('screen-stats ${id.substring(0, 4)}: ${reading.line()}');
+        }
+        await peer.configure(_settings, reading: reading);
+        result.add(ViewerLink(_server.viewerName(id) ?? 'A viewer', reading));
       }
-      return;
+      if (!_closed) links.value = result;
+    } finally {
+      _checking = false;
     }
   }
 
@@ -177,7 +185,7 @@ class HostStreaming {
         final sdp = signal.data['sdp'] as String?;
         await peer.connection.setRemoteDescription(
           RTCSessionDescription(
-            sdp == null ? null : videoStartBitrate(opusForMedia(sdp)),
+            sdp == null ? null : videoBitrates(opusForMedia(sdp)),
             signal.data['type'] as String?,
           ),
         );
@@ -193,27 +201,20 @@ class HostStreaming {
 
   Future<void> _disconnect(String viewerId) async {
     final peer = _connections.remove(viewerId);
-    peer?.stopLogging();
     await peer?.connection.close();
   }
 
   /// Swaps in a new capture (after the lock screen ended the old one,
-  /// record 0009). Each viewer's connection keeps going; only the picture
-  /// and sound it carries change, so nobody has to join again.
+  /// record 0009, or a computer captures at a new frame rate, record
+  /// 0012). Each viewer's connection keeps going; only the picture and
+  /// sound it carries change, so nobody has to join again.
   Future<void> replaceStream(MediaStream stream) async {
     _stream = stream;
     final video = stream.getVideoTracks().firstOrNull;
     final audio = stream.getAudioTracks().firstOrNull;
     for (final peer in _connections.values) {
-      for (final sender in peer.senders) {
-        // `kind` is fixed when the sender is made; its track may be gone.
-        final kind = sender.track?.kind;
-        if (kind == 'video') {
-          await sender.replaceTrack(video);
-        } else if (kind == 'audio' && audio != null) {
-          await sender.replaceTrack(audio);
-        }
-      }
+      await peer.video?.replaceTrack(video);
+      if (audio != null) await peer.audio?.replaceTrack(audio);
     }
   }
 
@@ -232,36 +233,130 @@ class HostStreaming {
     return null;
   }
 
+  bool _closed = false;
+
   Future<void> close() async {
+    _closed = true;
+    _timer.cancel();
     for (final subscription in _subscriptions) {
       await subscription.cancel();
     }
     for (final id in _connections.keys.toList()) {
       await _disconnect(id);
     }
+    links.value = const [];
   }
 }
 
-/// One WebRTC connection, plus the network routes that arrived before it
-/// was ready for them (they may not be added before the answer is set).
 class _Peer {
-  _Peer(this.connection);
+  _Peer(this.connection) : stats = LinkStats(connection, sending: true);
   final RTCPeerConnection connection;
-  final senders = <RTCRtpSender>[];
+  final LinkStats stats;
+  RTCRtpSender? video;
+  RTCRtpSender? audio;
   final _early = <RTCIceCandidate>[];
   bool _ready = false;
-  Timer? _logger;
 
-  void logEvery(Duration period, String viewerId) {
-    final stats = LinkStats(connection, sending: true);
-    _logger = Timer.periodic(period, (_) async {
-      // `print` reaches the system log (logcat on Android) in any build.
-      // ignore: avoid_print
-      print('screen-stats ${viewerId.substring(0, 4)}: ${await stats.line()}');
-    });
+  // What the video sender was last set to, to change it only when needed.
+  StreamSettings? _settings;
+  double _scale = 1.0;
+  (int, int)? _source;
+
+  // One change at a time: settings and the two-second check can overlap.
+  Future<void> _queue = Future.value();
+
+  /// Sets the video sender from [settings] and, when given, the latest
+  /// [reading] of this connection.
+  Future<void> configure(StreamSettings settings, {LinkReading? reading}) {
+    final done = _queue.then((_) => _configure(settings, reading));
+    _queue = done.catchError((Object _) {});
+    return done;
   }
 
-  void stopLogging() => _logger?.cancel();
+  Future<void> _configure(StreamSettings settings, LinkReading? reading) async {
+    final sender = video;
+    if (sender == null) return;
+    final width = reading?.sourceWidth, height = reading?.sourceHeight;
+    if (width != null && height != null && width > 0 && height > 0) {
+      _source = (width, height);
+    }
+    final source = _source;
+    _pickAutoSide(settings, reading);
+    final scale = source == null
+        ? 1.0
+        : settings.scaleFor(source.$1, source.$2, autoSide: _autoSide);
+    final changed = settings != _settings || scale != _scale;
+    if (!changed) return;
+    try {
+      final parameters = sender.parameters;
+      parameters.degradationPreference = settings.degradation;
+      for (final encoding in parameters.encodings ?? <RTCRtpEncoding>[]) {
+        encoding.maxBitrate = maxBitrate;
+        encoding.maxFramerate = settings.maxFramerate;
+        encoding.scaleResolutionDownBy = scale;
+      }
+      await sender.setParameters(parameters);
+      _settings = settings;
+      _scale = scale;
+    } catch (_) {
+      // Refused (or the viewer left): the previous settings stay.
+    }
+  }
+
+  // Auto's longer side for this viewer: picked from their bandwidth
+  // estimate (StreamSettings.autoSideFor), so a viewer on a slow link gets
+  // a smaller picture without making it worse for the others. It shrinks
+  // after two readings in a row (4 s) say so, and grows one step at a time
+  // after three (6 s), so it does not flap.
+  int _autoSide = StreamSettings.autoMaxSide;
+  int _smaller = 0, _larger = 0;
+
+  void _pickAutoSide(StreamSettings settings, LinkReading? reading) {
+    final estimate = reading?.estimate, source = _source;
+    if (settings.size != null || estimate == null || source == null) return;
+    var wanted = settings.autoSideFor(
+      estimate,
+      source.$1,
+      source.$2,
+      sound: reading?.audioRate ?? 0,
+    );
+    // WebRTC drops frames for the bandwidth (it never resizes, see
+    // StreamSettings.degradation): unless sharpness comes first, a smaller
+    // picture is the better trade.
+    final sent = reading?.fps;
+    final sides = StreamSettings.autoSides;
+    if (reading?.limit == 'bandwidth' &&
+        settings.priority != Priority.sharpness &&
+        sent != null &&
+        sent < settings.plannedFps * 0.75 &&
+        wanted >= _autoSide &&
+        _autoSide != sides.last) {
+      wanted = sides[sides.indexOf(_autoSide) + 1];
+    }
+    if (wanted < _autoSide) {
+      _larger = 0;
+      if (++_smaller >= 2) {
+        _autoSide = wanted;
+        _smaller = 0;
+      }
+    } else if (wanted > _autoSide) {
+      _smaller = 0;
+      if (++_larger >= 3) {
+        _autoSide = sides[sides.indexOf(_autoSide) - 1]; // one step up
+        _larger = 0;
+      }
+    } else {
+      _smaller = _larger = 0;
+    }
+  }
+
+  /// The most the video may use: only a generous ceiling. WebRTC's own
+  /// rate control aims below its estimate of the bandwidth (79-89% in the
+  /// measurements, record 0012), which is the headroom Auto keeps. Capping
+  /// it lower was tried and dropped: WebRTC learns that there is more room
+  /// only by trying, so a cap under its estimate let the estimate only
+  /// fall.
+  static const maxBitrate = 20000000; // 20 Mbit/s
 
   Future<void> addCandidate(Map<String, dynamic> data) async {
     final text = data['candidate'] as String?;

@@ -38,18 +38,22 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../net/room_crypto.dart';
 import '../platform/android_bridge.dart';
 import '../platform/features.dart';
 import '../stream/host_session.dart';
+import '../stream/host_streaming.dart';
 import '../stream/screen_capture.dart';
 import 'chat_panel.dart';
+import 'picture_settings.dart';
 import 'pip_frame.dart';
 import 'room_menu.dart';
 import 'room_view.dart';
 import 'stream_stage.dart';
+import 'test_pattern.dart';
 import 'turning.dart';
 
 class HostPage extends StatefulWidget {
@@ -209,6 +213,21 @@ class _HostPageState extends State<HostPage>
       pipLabel: 'Chat in a small window',
       turning: false,
       controls: (context) => [
+        // The capture's size, once WebRTC has measured it (any viewer).
+        ValueListenableBuilder(
+          valueListenable: _session.links,
+          builder: (context, links, _) {
+            final reading = links.firstOrNull?.reading;
+            final width = reading?.sourceWidth, height = reading?.sourceHeight;
+            return PictureSettingsEditor(
+              settings: _session.settings,
+              onChanged: (next) => _session.applySettings(next).ignore(),
+              source: width == null || height == null ? null : (width, height),
+            );
+          },
+        ),
+        BandwidthBars(links: _session.links),
+        const Divider(),
         if (_addresses.isNotEmpty)
           SelectableText(
             'To join by address: ${_addresses.join(' or ')}, '
@@ -305,7 +324,7 @@ class _HostPageState extends State<HostPage>
                   turner: _turner,
                   points: _session.server.items,
                   onMenu: _menu,
-                  instead: _Sharing(room: _room),
+                  instead: _Sharing(room: _room, links: _session.links),
                 ),
                 _ResumeBanner(session: _session, onResume: _resume),
               ],
@@ -365,14 +384,15 @@ class _ResumeBanner extends StatelessWidget {
 
 /// What the host sees in place of their own screen.
 class _Sharing extends StatelessWidget {
-  const _Sharing({required this.room});
+  const _Sharing({required this.room, required this.links});
 
   final RoomView room;
+  final ValueListenable<List<ViewerLink>> links;
 
   @override
   Widget build(BuildContext context) {
     const light = TextStyle(color: Colors.white70);
-    return Center(
+    final details = Center(
       child: ListenableBuilder(
         listenable: room,
         builder: (context, _) {
@@ -404,6 +424,11 @@ class _Sharing extends StatelessWidget {
                     : 'Watching: ${watching.join(', ')}',
                 style: light,
               ),
+              if (watching.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+                  child: BandwidthBars(links: links, light: true),
+                ),
               const SizedBox(height: 16),
               const Text(
                 'Go to whatever you want to show. Points and chat appear '
@@ -415,6 +440,12 @@ class _Sharing extends StatelessWidget {
           );
         },
       ),
+    );
+    if (!showTestPattern) return details;
+    // Diagnostic builds only: busy motion behind the details.
+    return Stack(
+      fit: StackFit.expand,
+      children: [const TestPattern(), details],
     );
   }
 }

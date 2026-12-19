@@ -36,6 +36,7 @@ import '../net/room_client.dart';
 import '../platform/android_bridge.dart';
 import '../platform/features.dart';
 import '../stream/viewer_streaming.dart';
+import 'picture_settings.dart';
 import 'pip_frame.dart';
 import 'room_menu.dart';
 import 'room_view.dart';
@@ -168,6 +169,8 @@ class _ViewerPageState extends State<ViewerPage> with TickerProviderStateMixin {
       turner: _turner,
       onPip: _pipSupported ? _pip : null,
       controls: (context) => [
+        if (_streaming case final streaming?)
+          PictureInfo(chosen: _client.picture, arriving: streaming.reading),
         // `StatefulBuilder` lets just this row redraw when switched,
         // inside the menu that was built once.
         StatefulBuilder(

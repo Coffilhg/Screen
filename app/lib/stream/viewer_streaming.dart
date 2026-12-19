@@ -27,6 +27,7 @@
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import '../net/connection.dart';
@@ -42,15 +43,30 @@ const _logStats = bool.fromEnvironment('SCREEN_STATS');
 class ViewerStreaming {
   ViewerStreaming(this._client, this.renderer) {
     _subscription = _client.signals.listen(_onSignal);
-    if (_logStats) {
-      _logger = Timer.periodic(const Duration(seconds: 2), (_) async {
-        // ignore: avoid_print
-        print('screen-stats viewer: ${await statsLine()}');
-      });
-    }
+    _timer = Timer.periodic(const Duration(seconds: 2), (_) => _measure());
   }
 
-  Timer? _logger;
+  late final Timer _timer;
+
+  /// What arrives here (size, frame rate, bit rate), every two seconds
+  /// once connected (record 0012).
+  final reading = ValueNotifier<LinkReading?>(null);
+
+  Future<void> _measure() async {
+    final stats = _stats;
+    if (stats == null) return;
+    try {
+      final latest = await stats.read();
+      if (_stats != stats) return; // a new connection meanwhile
+      reading.value = latest;
+      if (_logStats) {
+        // ignore: avoid_print
+        print('screen-stats viewer: ${latest.line()}');
+      }
+    } catch (_) {
+      // Closed meanwhile.
+    }
+  }
 
   final RoomClient _client;
 
@@ -181,7 +197,7 @@ class ViewerStreaming {
   }
 
   Future<void> close() async {
-    _logger?.cancel();
+    _timer.cancel();
     await _subscription.cancel();
     await _connection?.close();
     _connection = null;

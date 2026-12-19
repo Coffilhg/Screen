@@ -75,9 +75,14 @@ abstract final class ScreenCapture {
   /// [keepService]: a capture is already running (or just ended) and this
   /// one replaces it; a refusal must not stop the visible service, which
   /// the room still needs.
+  ///
+  /// [frameRate]: how often a computer's screen is captured (record 0012).
+  /// Phones deliver frames as the screen changes; there the frame rate is
+  /// set on the video instead.
   static Future<MediaStream> start({
     ScreenChoice? screen,
     bool keepService = false,
+    int frameRate = 30,
   }) async {
     if (!supported) {
       throw const CaptureException(
@@ -111,7 +116,7 @@ abstract final class ScreenCapture {
       return await navigator.mediaDevices.getDisplayMedia({
         'video': {
           'deviceId': {'exact': chosen.id},
-          'mandatory': {'frameRate': 30.0},
+          'mandatory': {'frameRate': frameRate.toDouble()},
         },
         // The computer's own sound ("loopback"), so viewers hear it too.
         // Supported by flutter_webrtc on Windows; elsewhere it is ignored

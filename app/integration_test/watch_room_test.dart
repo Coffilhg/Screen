@@ -52,6 +52,10 @@ void main() {
         final viewer = ViewerStreaming(client, renderer)
           ..soundOn = Platform.environment['SCREEN_SOUND'] == '1';
         viewer.state.listen((state) => print('state: $state'));
+        // What the host chose (record 0012), now and whenever it changes.
+        void chosen() => print('host chose: ${client.picture.value}');
+        chosen();
+        client.picture.addListener(chosen);
         final seconds = int.parse(
           Platform.environment['SCREEN_SECONDS'] ?? '60',
         );

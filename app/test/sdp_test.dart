@@ -49,7 +49,7 @@ void main() {
     expect(opusForMedia(video), video);
   });
 
-  test('video codecs start at a local-network bit rate', () {
+  test('video codecs start, and stay, at a local-network bit rate', () {
     const offer =
         'm=video 9 UDP/TLS/RTP/SAVPF 96 97 98\r\n'
         'a=rtpmap:96 VP8/90000\r\n'
@@ -57,22 +57,26 @@ void main() {
         'a=fmtp:97 apt=96\r\n'
         'a=rtpmap:98 H264/90000\r\n'
         'a=fmtp:98 level-asymmetry-allowed=1;profile-level-id=42e01f\r\n';
-    final changed = videoStartBitrate(offer, kbps: 3000);
+    final changed = videoBitrates(offer, startKbps: 3000, minKbps: 900);
     // VP8 had no settings line: one is added after it.
     expect(
       changed,
       contains(
-        'a=rtpmap:96 VP8/90000\r\na=fmtp:96 x-google-start-bitrate=3000\r\n',
+        'a=rtpmap:96 VP8/90000\r\n'
+        'a=fmtp:96 x-google-start-bitrate=3000;x-google-min-bitrate=900\r\n',
       ),
     );
-    // H264's existing line gets the setting appended.
+    // H264's existing line gets the settings appended.
     expect(
       changed,
-      contains('profile-level-id=42e01f;x-google-start-bitrate=3000'),
+      contains(
+        'profile-level-id=42e01f;x-google-start-bitrate=3000;'
+        'x-google-min-bitrate=900',
+      ),
     );
     // Retransmission (rtx) is not a video codec and is left alone.
     expect(changed, contains('a=fmtp:97 apt=96\r\n'));
-    expect(videoStartBitrate(changed, kbps: 3000), changed);
+    expect(videoBitrates(changed, startKbps: 3000, minKbps: 900), changed);
   });
 
   test('TCP routes are recognised, UDP ones are not', () {

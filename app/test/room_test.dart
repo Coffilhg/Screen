@@ -327,6 +327,17 @@ void main() {
     await _until(() => alice.status.value == null && bob.status.value == null);
   });
 
+  test("the host's picture settings reach viewers, also late ones", () async {
+    // Record 0012: viewers see the size and frame rate the host chose.
+    final server = await openRoom(password: 's3cret');
+    final alice = await join(server, 'Alice', password: 's3cret');
+    expect(alice.picture.value, isNull);
+    server.setPicture({'size': 720, 'fps': 'auto', 'priority': 'balanced'});
+    await _until(() => alice.picture.value?['size'] == 720);
+    final bob = await join(server, 'Bob', password: 's3cret');
+    expect(bob.picture.value?['size'], 720);
+  });
+
   test('history reaches a viewer who joins later', () async {
     final server = await openRoom(password: 's3cret');
     server.sendHostChat('before you came');

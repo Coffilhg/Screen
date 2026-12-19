@@ -1,6 +1,7 @@
 # 0011 — Stream quality on a local network, and the host's sound
 
-Status: Accepted (2026-12-19)
+Status: Accepted (2026-12-19); the fixed size cap and 8 Mbit/s ceiling are
+changed by [0012](0012-picture-settings-and-bandwidth.md)
 
 ## Context
 
@@ -93,6 +94,10 @@ while a video app played full screen; the viewer was the Windows computer.
   - capped at 886x1920: a steady 30 fps at 4-5 Mbit/s;
   - sound: about 128 kbit/s, real levels throughout, unchanged at media
     volume 0, also with Screen in the background.
+- 2026-12-19, later: the host can now choose the size and frame rate, and
+  Auto picks each viewer's size from their bandwidth (1920 is its top
+  step), with a 1 Mbit/s floor and a 20 Mbit/s ceiling; see
+  [0012](0012-picture-settings-and-bandwidth.md).
 - Planned and dropped: replacing the microphone's sound while it records
   (the indicator would show, and the microphone would really be open).
   The WebRTC build's switch to keep it closed made that unnecessary.

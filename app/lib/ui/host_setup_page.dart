@@ -29,6 +29,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../net/discovery.dart';
 import '../stream/host_session.dart';
+import '../stream/stream_settings.dart';
 import '../stream/screen_capture.dart';
 import 'host_page.dart';
 import 'password_field.dart';
@@ -99,6 +100,8 @@ class _HostSetupPageState extends State<HostSetupPage> {
         password: _password.text,
         screen: _screen,
         screenIndex: _screen == null ? 0 : _screens.indexOf(_screen!),
+        // The size and frame rate chosen last time (record 0012).
+        settings: await StreamSettings.load(),
       );
     } on CaptureException catch (error) {
       if (mounted) setState(() => _busy = null);

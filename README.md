@@ -11,8 +11,15 @@ about what is on it.
 
 - **Share a screen** with everyone in a room on the same local network. No
   internet, no account, no server in between. The screen travels as video
-  (WebRTC, over UDP), sized for Wi-Fi: up to 1920 pixels on the longer
-  side, 30 frames per second.
+  (WebRTC, over UDP).
+- **Picture settings:** the host picks the size (480p to full size, or any
+  value) and frame rate (15 to 60 fps, or any value), or Auto, which picks
+  each viewer's size from their bandwidth and keeps a balance, smooth
+  motion or a sharp picture first. Viewers see the host's choice and what
+  arrives in their menu.
+- **Bandwidth bar:** the host sees, per viewer, what is sent against the
+  estimated bandwidth ("4.3 / 5.0 Mbit/s, using 86%", Good / At the limit
+  / Too much), in Mbit/s, kbit/s, MB/s or kB/s.
 - **Sound:** viewers hear what the host's device plays, at full strength
   even with the host's own volume down (Android 10+ and Windows). On
   Android this needs the microphone permission, although the microphone
