@@ -18,6 +18,16 @@
          the microphone permission for this "playback capture", although
          Screen never opens the microphone itself. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <!-- Direct connections between phones, Wi-Fi Direct (record 0013). From
+         Android 13 "nearby devices", used without location; before that
+         Android calls the same thing location. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE"/>
+    <uses-permission
+        android:name="android.permission.NEARBY_WIFI_DEVICES"
+        android:usesPermissionFlags="neverForLocation"/>
+    <uses-permission
+        android:name="android.permission.ACCESS_FINE_LOCATION"
+        android:maxSdkVersion="32"/>
     <application
         android:label="Screen"
         android:name="${applicationName}"

@@ -41,7 +41,11 @@ import 'sdp.dart';
 const _logStats = bool.fromEnvironment('SCREEN_STATS');
 
 class ViewerStreaming {
-  ViewerStreaming(this._client, this.renderer) {
+  /// [onlyNetwork]: an address prefix such as "192.168.49." when the room
+  /// was joined over Wi-Fi Direct (record 0013). Only routes on that
+  /// network are used then, so the video takes the direct path and not
+  /// the router, which both phones may also be on.
+  ViewerStreaming(this._client, this.renderer, {this.onlyNetwork}) {
     _subscription = _client.signals.listen(_onSignal);
     _timer = Timer.periodic(const Duration(seconds: 2), (_) => _measure());
   }
@@ -69,6 +73,15 @@ class ViewerStreaming {
   }
 
   final RoomClient _client;
+  final String? onlyNetwork;
+
+  // Whether a route candidate may be used (see [onlyNetwork]).
+  bool _usable(String candidate) {
+    if (isTcpCandidate(candidate)) return false; // UDP only
+    final prefix = onlyNetwork;
+    if (prefix == null) return true;
+    return candidateAddress(candidate)?.startsWith(prefix) ?? false;
+  }
 
   /// Where the video is drawn; shown by an `RTCVideoView`.
   final RTCVideoRenderer renderer;
@@ -90,7 +103,7 @@ class ViewerStreaming {
         await _answer(data);
       } else if (type == Msg.candidate) {
         final text = data['candidate'] as String?;
-        if (text != null && isTcpCandidate(text)) return; // UDP only
+        if (text != null && !_usable(text)) return;
         final candidate = RTCIceCandidate(
           text,
           data['sdpMid'] as String?,
@@ -136,7 +149,7 @@ class ViewerStreaming {
     };
     connection.onIceCandidate = (candidate) {
       final text = candidate.candidate;
-      if (text == null || isTcpCandidate(text)) return;
+      if (text == null || !_usable(text)) return;
       _client.sendSignal(Msg.candidate, {
         'candidate': candidate.candidate,
         'sdpMid': candidate.sdpMid,

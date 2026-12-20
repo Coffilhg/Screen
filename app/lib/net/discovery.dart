@@ -41,6 +41,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import '../platform/direct_link.dart' show DirectGroup;
 import 'connection.dart';
 import 'room_crypto.dart';
 
@@ -66,6 +67,7 @@ class FoundRoom {
     required this.viewers,
     required this.seen,
     this.sameName = false,
+    this.direct,
   });
 
   /// The room's public key; joining checks the room still has it.
@@ -85,6 +87,10 @@ class FoundRoom {
   /// fake. The list tells people to check the ID with the host.
   final bool sameName;
 
+  /// Set for a room found nearby over Wi-Fi Direct (record 0013): how to
+  /// join its group. Its [address] is then only known after joining.
+  final DirectGroup? direct;
+
   FoundRoom _with({required bool sameName}) => FoundRoom(
     key: key,
     id: id,
@@ -96,6 +102,7 @@ class FoundRoom {
     viewers: viewers,
     seen: seen,
     sameName: sameName,
+    direct: direct,
   );
 }
 
@@ -266,6 +273,7 @@ class RoomBrowser {
     this._askPort, {
     // Stored straight into _sweep; callers write `sweep:`.
     this._sweep = const [],
+    this._findNeighbours = false,
   }) {
     // Announcements arrive on the shared port, answers to our questions on
     // the asking socket's own port; both are read the same way.
@@ -302,7 +310,20 @@ class RoomBrowser {
       askTargets ?? await broadcastTargets(),
       askPort,
       sweep: askTargets == null ? await _neighbours() : const [],
+      findNeighbours: askTargets == null,
     );
+  }
+
+  /// Searches again right now (the home page's reload button): forgets
+  /// the list, looks at this device's networks again (it may have joined
+  /// another one), and asks every room, broadcast and directly, at once.
+  /// Rooms that are there answer within a moment.
+  Future<void> rescan() async {
+    _rooms.clear();
+    if (!_changes.isClosed) _changes.add(const []);
+    if (_findNeighbours) _sweep = await _neighbours();
+    _asked = 0; // the next question also goes to every neighbour
+    _ask();
   }
 
   /// A room that stopped announcing for this long is dropped.
@@ -314,7 +335,8 @@ class RoomBrowser {
   final int _askPort;
 
   /// Every other address of this device's local networks, asked directly.
-  final List<InternetAddress> _sweep;
+  List<InternetAddress> _sweep;
+  final bool _findNeighbours;
   int _asked = 0;
   Timer? _expiry;
   Timer? _asking;

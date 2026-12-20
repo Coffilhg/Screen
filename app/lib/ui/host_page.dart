@@ -240,6 +240,30 @@ class _HostPageState extends State<HostPage>
             style: TextStyle(color: Colors.orange),
           ),
         _SoundNote(sharing: ScreenCapture.hasSound(_session.stream.value)),
+        if (Platform.isAndroid)
+          ValueListenableBuilder<DirectHosting>(
+            valueListenable: _session.direct,
+            builder: (context, state, _) => SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Direct connection for phones nearby'),
+              subtitle: Text(switch (state) {
+                DirectHosting(problem: final String problem) => problem,
+                DirectHosting(starting: true) => 'Starting…',
+                DirectHosting(network: final String network) =>
+                  'On ($network). Android phones nearby see this room as '
+                      'Direct and can join it without the router, which is '
+                      'often faster. Computers still use the network.',
+                _ =>
+                  'Lets Android phones nearby join without the router '
+                      '(Wi-Fi Direct), often faster. The password still '
+                      'protects the room.',
+              }),
+              value: state.on,
+              onChanged: state.starting
+                  ? null
+                  : (on) => _session.setDirect(on).ignore(),
+            ),
+          ),
         ValueListenableBuilder<bool>(
           valueListenable: _session.livePoints,
           builder: (context, on, _) => SwitchListTile(

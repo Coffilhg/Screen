@@ -37,7 +37,11 @@ about what is on it.
 - **Small window** (picture-in-picture): viewers keep watching, turned as
   they like; hosts keep the chat in view. Also from the notification. On
   Windows the window shrinks into a corner, on top of the others.
-- **Find rooms** on the network automatically, or join by typing the host's
+- **Direct connections** (Android 10+): a host can let phones nearby join
+  without the router (Wi-Fi Direct), often faster on a busy Wi-Fi. They
+  appear in the list marked Direct; the room's password still applies.
+- **Find rooms** on the network automatically (the reload button searches
+  again at once), or join by typing the host's
   address.
 - **Room IDs:** every room has an ID such as `KQWT-PMZA`, made from the
   room's own key. Check it with the host to be sure you joined the real

@@ -31,11 +31,13 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../net/chat_item.dart';
 import '../net/discovery.dart';
 import '../net/room_server.dart';
 import '../platform/android_bridge.dart';
+import '../platform/direct_link.dart';
 import '../platform/features.dart';
 import 'host_streaming.dart';
 import 'screen_capture.dart';
@@ -84,7 +86,7 @@ class HostSession {
         password: password,
       );
       final announcer = await RoomAnnouncer.start(server.announcement);
-      return HostSession._(
+      final session = HostSession._(
         server,
         announcer,
         stream,
@@ -93,6 +95,14 @@ class HostSession {
         screenIndex,
         settings,
       );
+      // The direct connection, if the host had it on last time and
+      // Android already allows it (no question pops up by itself).
+      final preferences = await SharedPreferences.getInstance();
+      if (preferences.getBool('direct.host') == true &&
+          await DirectLink.allowed()) {
+        session.setDirect(true).ignore();
+      }
+      return session;
     } catch (_) {
       await ScreenCapture.stop(stream);
       rethrow;
@@ -122,6 +132,39 @@ class HostSession {
 
   /// How often a computer's screen is captured right now.
   int _captureRate;
+
+  /// The direct connection for phones nearby (record 0013).
+  final direct = ValueNotifier<DirectHosting>(const DirectHosting());
+
+  /// Turns the direct connection on or off, and remembers it for the next
+  /// share. On: Wi-Fi Direct group plus the room's advert (DirectLink).
+  Future<void> setDirect(bool on) async {
+    if (_closed) return;
+    (await SharedPreferences.getInstance()).setBool('direct.host', on).ignore();
+    if (!on) {
+      direct.value = const DirectHosting();
+      await DirectLink.stopHosting();
+      return;
+    }
+    direct.value = const DirectHosting(starting: true);
+    try {
+      await DirectLink.ensureReady();
+      final network = await DirectLink.host(
+        name: server.roomName,
+        host: server.hostName,
+        key: Uint8List.fromList(server.publicKey),
+        port: server.port,
+        locked: server.locked,
+      );
+      if (_closed) {
+        await DirectLink.stopHosting();
+        return;
+      }
+      direct.value = DirectHosting(network: network);
+    } on DirectException catch (error) {
+      direct.value = DirectHosting(problem: error.message);
+    }
+  }
 
   /// Each viewer's connection, for the bandwidth bar.
   ValueListenable<List<ViewerLink>> get links => _streaming.links;
@@ -230,9 +273,25 @@ class HostSession {
       await subscription.cancel();
     }
     if (livePoints.value) await LivePoints.hide();
+    if (direct.value.network != null) await DirectLink.stopHosting();
     _announcer.stop();
     await _streaming.close();
     await server.close();
     await ScreenCapture.stop(stream.value);
   }
+}
+
+/// Where the host's direct connection stands (record 0013).
+class DirectHosting {
+  const DirectHosting({this.starting = false, this.network, this.problem});
+
+  final bool starting;
+
+  /// The group's name while it is on.
+  final String? network;
+
+  /// Why it could not be turned on.
+  final String? problem;
+
+  bool get on => starting || network != null;
 }

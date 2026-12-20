@@ -35,6 +35,7 @@ import '../net/discovery.dart';
 import '../net/room_client.dart';
 import '../net/room_crypto.dart';
 import '../net/room_server.dart';
+import '../platform/direct_link.dart';
 import 'viewer_page.dart';
 
 /// Joins [room] from the list: warns about a shared name, asks for the
@@ -75,15 +76,44 @@ Future<void> joinFoundRoom(
     if (typed == null || !context.mounted) return;
     password = typed;
   }
+  final direct = room.direct;
+  if (direct == null) {
+    await _connectAndOpen(
+      context,
+      () => RoomClient.connect(
+        room.address,
+        room.port,
+        name: name,
+        password: password,
+        expectedKey: room.key,
+      ),
+    );
+    return;
+  }
+  // A room nearby (record 0013): join its Wi-Fi Direct group first, then
+  // the room at the host's address on that group. The room's key is
+  // checked as for any room, so a fake advert gets nothing.
+  String? network;
   await _connectAndOpen(
     context,
-    () => RoomClient.connect(
-      room.address,
-      room.port,
-      name: name,
-      password: password,
-      expectedKey: room.key,
-    ),
+    () async {
+      final address = await DirectLink.join(direct);
+      network = address.substring(0, address.lastIndexOf('.') + 1);
+      try {
+        return await RoomClient.connect(
+          address,
+          room.port,
+          name: name,
+          password: password,
+          expectedKey: room.key,
+        );
+      } catch (_) {
+        await DirectLink.leave();
+        rethrow;
+      }
+    },
+    directNetwork: () => network,
+    joining: 'Connecting directly…',
   );
 }
 
@@ -205,20 +235,22 @@ Future<String?> _askPassword(BuildContext context, String room, String id) {
 
 Future<void> _connectAndOpen(
   BuildContext context,
-  Future<RoomClient> Function() connect,
-) async {
+  Future<RoomClient> Function() connect, {
+  String? Function()? directNetwork,
+  String joining = 'Joining…',
+}) async {
   // A small "Joining…" dialog while the handshake runs. It cannot be
   // dismissed; it closes itself when joining succeeds or fails.
   unawaited(
     showDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (context) => const AlertDialog(
+      builder: (context) => AlertDialog(
         content: Row(
           children: [
-            CircularProgressIndicator(),
-            SizedBox(width: 16),
-            Text('Joining…'),
+            const CircularProgressIndicator(),
+            const SizedBox(width: 16),
+            Text(joining),
           ],
         ),
       ),
@@ -233,7 +265,10 @@ Future<void> _connectAndOpen(
     Navigator.pop(context); // the "Joining…" dialog
     await Navigator.push(
       context,
-      MaterialPageRoute<void>(builder: (_) => ViewerPage(client: client)),
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            ViewerPage(client: client, directNetwork: directNetwork?.call()),
+      ),
     );
   } catch (error) {
     if (!context.mounted) return;
@@ -249,6 +284,7 @@ String _explain(Object error) => switch (error) {
     'The room could not be reached. Is it still open, and is this device '
         'on the same network?',
   TimeoutException() => 'The room did not answer in time.',
+  DirectException(:final message) => message,
   FormatException(:final message) => message,
   _ => 'Joining failed: $error',
 };

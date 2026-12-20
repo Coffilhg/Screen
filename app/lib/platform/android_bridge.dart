@@ -36,6 +36,7 @@ abstract final class AndroidBridge {
   static bool _listening = false;
   static final _screenEvents = StreamController<String>.broadcast();
   static final _notificationActions = StreamController<String>.broadcast();
+  static final _directRooms = StreamController<Map<String, String>>.broadcast();
 
   /// Whether the app is shown in Android's picture-in-picture window.
   static final pipActive = ValueNotifier<bool>(false);
@@ -64,6 +65,14 @@ abstract final class AndroidBridge {
           _notificationActions.add(call.arguments as String);
         case 'pipChanged':
           pipActive.value = call.arguments == true;
+        case 'directRoom':
+          final record = call.arguments;
+          if (record is Map) {
+            _directRooms.add({
+              for (final MapEntry(:key, :value) in record.entries)
+                '$key': '$value',
+            });
+          }
       }
     });
   }
@@ -79,6 +88,33 @@ abstract final class AndroidBridge {
   static Future<void> startCaptureService() => _call('startCaptureService');
 
   static Future<void> stopCaptureService() => _call('stopCaptureService');
+
+  /// Rooms advertised by phones nearby over Wi-Fi Direct (record 0013),
+  /// as their adverts say, while [directDiscover] runs.
+  static Stream<Map<String, String>> get directRooms {
+    _listen();
+    return _directRooms.stream;
+  }
+
+  /// Wi-Fi Direct (record 0013): see `DirectLink` for what each does.
+  static Future<bool> directSupported() async =>
+      await _call<bool>('directSupported') ?? false;
+  static Future<bool> directAllowed() async =>
+      await _call<bool>('directAllowed') ?? false;
+  static Future<bool> directAsk() async =>
+      await _call<bool>('directAsk') ?? false;
+  static Future<bool> directLocationOff() async =>
+      await _call<bool>('directLocationOff') ?? false;
+  static Future<Map<Object?, Object?>?> directHost(Map<String, String> room) =>
+      _call('directHost', room);
+  static Future<void> directStopHosting() => _call('directStopHosting');
+  static Future<Map<Object?, Object?>?> directDiscover() =>
+      _call('directDiscover');
+  static Future<Map<Object?, Object?>?> directJoin(
+    String network,
+    String passphrase,
+  ) => _call('directJoin', {'network': network, 'passphrase': passphrase});
+  static Future<void> directLeave() => _call('directLeave');
 
   /// Points WebRTC's sound at what the phone is playing (record 0011).
   /// Call after each screen capture starts, before the sound track is

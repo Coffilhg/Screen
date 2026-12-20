@@ -114,3 +114,10 @@ bool isTcpCandidate(String candidate) {
   final fields = candidate.split(' ');
   return fields.length > 2 && fields[2].toLowerCase() == 'tcp';
 }
+
+/// The network address in an ICE candidate, or null if there is none.
+String? candidateAddress(String candidate) {
+  // "candidate:1 1 udp 2122260223 <address> 50000 typ host ..."
+  final fields = candidate.split(' ');
+  return fields.length > 4 ? fields[4] : null;
+}

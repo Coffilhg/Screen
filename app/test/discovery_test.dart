@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:screen/net/discovery.dart';
 import 'package:screen/net/room_crypto.dart';
 import 'package:screen/net/room_server.dart';
+import 'package:screen/platform/direct_link.dart';
 
 void main() {
   final cleanups = <void Function()>[];
@@ -143,5 +144,58 @@ void main() {
   test('IDs are long enough to type and read out', () {
     expect(RoomCrypto.formatId('ABCDEFGH'), 'ABCD-EFGH');
     expect(RoomCrypto.parseId('abcd efgh'), 'ABCDEFGH');
+  });
+
+  test('a direct advert is read, and a broken one ignored', () {
+    final key = base64Encode(List.filled(32, 7));
+    final advert = DirectAdvert.parse({
+      'n': 'Living room',
+      'h': 'Sam',
+      'k': key,
+      'p': '47821',
+      'l': '1',
+      'g': 'DIRECT-ab-Screen',
+      's': 'secret-passphrase',
+    });
+    expect(advert, isNotNull);
+    expect(advert!.name, 'Living room');
+    expect(advert.locked, isTrue);
+    expect(advert.port, 47821);
+    expect(advert.group.network, 'DIRECT-ab-Screen');
+    // No group to join, a short key, a bad port: not usable.
+    expect(DirectAdvert.parse({'k': key, 'p': '47821'}), isNull);
+    expect(
+      DirectAdvert.parse({
+        'k': base64Encode([1, 2, 3]),
+        'p': '47821',
+        'g': 'DIRECT-ab-Screen',
+        's': 'x',
+      }),
+      isNull,
+    );
+    expect(
+      DirectAdvert.parse({
+        'k': key,
+        'p': '99999',
+        'g': 'DIRECT-ab-Screen',
+        's': 'x',
+      }),
+      isNull,
+    );
+  });
+
+  test('searching again forgets the list and asks at once', () async {
+    final browser = await RoomBrowser.start(
+      port: 0,
+      askPort: 9, // nothing answers there
+      askTargets: [InternetAddress.loopbackIPv4],
+    );
+    addTearDown(browser.stop);
+    final lists = <List<FoundRoom>>[];
+    final subscription = browser.rooms.listen(lists.add);
+    addTearDown(subscription.cancel);
+    await browser.rescan();
+    await Future<void>.delayed(Duration.zero);
+    expect(lists, [isEmpty]);
   });
 }

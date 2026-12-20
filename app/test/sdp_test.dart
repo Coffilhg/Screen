@@ -92,4 +92,14 @@ void main() {
     );
     expect(isTcpCandidate(''), isFalse);
   });
+
+  test('the address in a route is read for the direct-only filter', () {
+    expect(
+      candidateAddress(
+        'candidate:1 1 udp 2122260223 192.168.49.1 50000 typ host',
+      ),
+      '192.168.49.1',
+    );
+    expect(candidateAddress('candidate:1 1 udp'), isNull);
+  });
 }

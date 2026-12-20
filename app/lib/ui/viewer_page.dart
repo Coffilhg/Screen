@@ -34,6 +34,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../net/room_client.dart';
 import '../platform/android_bridge.dart';
+import '../platform/direct_link.dart';
 import '../platform/features.dart';
 import '../stream/viewer_streaming.dart';
 import 'picture_settings.dart';
@@ -44,9 +45,14 @@ import 'stream_stage.dart';
 import 'turning.dart';
 
 class ViewerPage extends StatefulWidget {
-  const ViewerPage({super.key, required this.client});
+  const ViewerPage({super.key, required this.client, this.directNetwork});
 
   final RoomClient client;
+
+  /// Set when the room was joined over Wi-Fi Direct (record 0013): the
+  /// group's address prefix. The video then uses only that network, and
+  /// leaving the room also leaves the group.
+  final String? directNetwork;
 
   @override
   State<ViewerPage> createState() => _ViewerPageState();
@@ -101,7 +107,13 @@ class _ViewerPageState extends State<ViewerPage> with TickerProviderStateMixin {
     // The renderer needs its native part set up before it can show video.
     await _renderer.initialize();
     if (mounted) {
-      setState(() => _streaming = ViewerStreaming(_client, _renderer));
+      setState(
+        () => _streaming = ViewerStreaming(
+          _client,
+          _renderer,
+          onlyNetwork: widget.directNetwork,
+        ),
+      );
     }
   }
 
@@ -222,6 +234,7 @@ class _ViewerPageState extends State<ViewerPage> with TickerProviderStateMixin {
     PictureInPicture.exit();
     _streaming?.close();
     _client.leave();
+    if (widget.directNetwork != null) DirectLink.leave();
     _renderer.dispose();
     _turner.dispose();
     _room.dispose();

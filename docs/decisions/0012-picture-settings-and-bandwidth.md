@@ -84,7 +84,9 @@ The owner (2026-12-19) asked for:
   internet server would add the trip out and back. What would help is a
   shorter path: Wi-Fi Direct or the host's hotspot (one radio hop, no
   router), 5 GHz instead of 2.4 GHz, or a cable for a computer viewer.
-  Not built.
+  Not built at first; the owner then asked for it (2026-12-20): Wi-Fi
+  Direct between phones, record
+  [0013](0013-direct-connections-and-search-again.md).
 
 ## What we tried
 

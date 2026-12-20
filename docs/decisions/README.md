@@ -18,6 +18,7 @@ is that nobody (including us, later) has to rediscover a dead end.
 | [0010](0010-show-points-live.md) | "Show points live": points drawn over everything on the host's screen | Accepted |
 | [0011](0011-quality-and-sound.md) | Stream quality on a local network, and the host's sound | Accepted; sizes and bit rates changed by 0012 |
 | [0012](0012-picture-settings-and-bandwidth.md) | The host chooses the picture; Auto fits it to the bandwidth | Accepted |
+| [0013](0013-direct-connections-and-search-again.md) | Direct connections between phones (Wi-Fi Direct); searching again by hand | Accepted; viewer side not yet tried |
 
 ## Adding or changing a decision
 

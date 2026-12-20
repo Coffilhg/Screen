@@ -77,8 +77,8 @@ and is learning Dart, Kotlin and the rest through this project and Coffer.
 | `app/lib/stream/` | Screen capture, the WebRTC video and sound, the host's session (lock screen, record [0009](docs/decisions/0009-screen-off-and-lock.md); quality and sound, record [0011](docs/decisions/0011-quality-and-sound.md)) |
 | `app/lib/security/` | The password strength estimate |
 | `app/lib/ui/` | Screens: the full-screen stream, the in-feed menu, turning (record [0008](docs/decisions/0008-stream-fills-the-screen.md)); picture settings and the bandwidth bar (record [0012](docs/decisions/0012-picture-settings-and-bandwidth.md)) |
-| `app/lib/platform/` | Calls into Android- and Windows-only code: picture-in-picture, points over other apps (record [0010](docs/decisions/0010-show-points-live.md)) |
-| `app/android/.../kotlin/` | Android side: capture service and wake locks, notifications, picture-in-picture, the points overlay, the phone's sound (`SoundCapture.kt`, which reaches into flutter_webrtc: its version is pinned) |
+| `app/lib/platform/` | Calls into Android- and Windows-only code: picture-in-picture, points over other apps (record [0010](docs/decisions/0010-show-points-live.md)), direct connections (record [0013](docs/decisions/0013-direct-connections-and-search-again.md)) |
+| `app/android/.../kotlin/` | Android side: capture service and wake locks, notifications, picture-in-picture, the points overlay, the phone's sound (`SoundCapture.kt`, which reaches into flutter_webrtc: its version is pinned), Wi-Fi Direct (`DirectLink.kt`) |
 | `app/windows/runner/` | Windows side: `window_bridge.cpp` (small window), `points_overlay.cpp` |
 | `app/test/` | Unit and screen tests (no device needed) |
 | `app/integration_test/` | Tests that run on a real computer (screen capture, WebRTC) |
