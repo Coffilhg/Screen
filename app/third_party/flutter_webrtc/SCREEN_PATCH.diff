@@ -1,0 +1,33 @@
+--- MethodCallHandlerImpl.java
++++ MethodCallHandlerImpl.java
+@@ -163,6 +163,10 @@
+           "WebRTC-ForcePlayoutDelay/min_ms:0,max_ms:0/";
+ 
+   private static boolean warpEnabled = false;
++  // SCREEN PATCH (see third_party/flutter_webrtc/SCREEN_PATCH.md): when
++  // true, WebRTC's network monitor is turned off, so sockets are not tied
++  // to the networks Android lists and a Wi-Fi Direct link can be used.
++  private static boolean disableNetworkMonitor = false;
+ 
+   public static class LogSink implements Loggable {
+     @Override
+@@ -381,6 +385,7 @@
+ 
+     final Options options = new Options();
+     options.networkIgnoreMask = networkIgnoreMask;
++    options.disableNetworkMonitor = disableNetworkMonitor; // SCREEN PATCH
+ 
+     final PeerConnectionFactory.Builder factoryBuilder = PeerConnectionFactory.builder()
+             .setOptions(options);
+@@ -419,6 +424,11 @@
+         int networkIgnoreMask = Options.ADAPTER_TYPE_UNKNOWN;
+         Map<String, Object> options = call.argument("options");
+         ConstraintsMap constraintsMap = new ConstraintsMap(options);
++        // SCREEN PATCH: the "androidDisableNetworkMonitor" option.
++        if (constraintsMap.hasKey("androidDisableNetworkMonitor")
++                && constraintsMap.getType("androidDisableNetworkMonitor") == ObjectType.Boolean) {
++          disableNetworkMonitor = constraintsMap.getBoolean("androidDisableNetworkMonitor");
++        }
+         if (constraintsMap.hasKey("networkIgnoreMask")
+                 && constraintsMap.getType("networkIgnoreMask") == ObjectType.Array) {
+           final ConstraintsArray ignoredAdapters = constraintsMap.getArray("networkIgnoreMask");

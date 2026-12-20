@@ -45,6 +45,10 @@ Future<void> main() async {
   await WebRTC.initialize(
     options: {
       'bypassVoiceProcessing': true,
+      // Screen's own option (record 0014): stops WebRTC tying sockets to
+      // the networks Android lists, so the video can use a direct link
+      // between phones (Wi-Fi Direct, record 0013).
+      'androidDisableNetworkMonitor': true,
       'androidAudioConfiguration': {
         'androidAudioAttributesUsageType': 'media',
         'androidAudioAttributesContentType': 'movie',

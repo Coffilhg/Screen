@@ -11,9 +11,13 @@ dependencies:
   cryptography: ^2.9.0
   flutter:
     sdk: flutter
-  # Exactly this version: the Android sound reaches into its insides
-  # (record 0011, SoundCapture.kt). Check that file before updating.
-  flutter_webrtc: 1.7.0
+  # flutter_webrtc 1.7.0, carried in this repository with one small change
+  # (record 0014, third_party/flutter_webrtc/SCREEN_PATCH.md): an option
+  # that lets the video use a direct link between phones. The Android
+  # sound also reaches into its insides (record 0011, SoundCapture.kt).
+  # Check both before updating.
+  flutter_webrtc:
+    path: third_party/flutter_webrtc
   material_ui: ^1.1.0
   shared_preferences: ^2.5.6
 

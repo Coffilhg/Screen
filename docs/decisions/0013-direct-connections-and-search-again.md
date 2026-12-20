@@ -1,8 +1,8 @@
 # 0013 — Direct connections between phones; searching again by hand
 
-Status: Accepted (2026-12-20); a phone joins directly, but the video
-still goes through the router: WebRTC on Android, as flutter_webrtc sets
-it up, cannot use a Wi-Fi Direct link (see "What we tried")
+Status: Accepted (2026-12-20); the video uses the direct link since
+record [0014](0014-carry-a-patched-flutter-webrtc.md) (a patched
+flutter_webrtc); before that it went through the router
 
 ## Context
 
@@ -178,3 +178,5 @@ rooms again, to speed the search up or at least to feel in control.
   checked with that change.
 - The reload button on a computer (tested by a unit test; seen on both
   phones' home pages).
+- The video over the direct link with the released app: now carried by
+  record [0014](0014-carry-a-patched-flutter-webrtc.md).

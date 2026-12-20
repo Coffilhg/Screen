@@ -46,3 +46,8 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# flutter_webrtc carried in third_party/ (record 0014): its builds download
+# these themselves.
+/third_party/flutter_webrtc/third_party/downloads/
+/third_party/flutter_webrtc/third_party/libwebrtc/

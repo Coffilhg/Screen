@@ -44,6 +44,9 @@ and is learning Dart, Kotlin and the rest through this project and Coffer.
   day (a plain date such as 2026-01-31 is fine; hours, minutes and
   seconds are not), device models, account handles and session links;
   describe things generically.
+  Third-party code carried as is (such as `app/third_party/`) may keep
+  its authors' published attribution, e-mail addresses included: that is
+  public credit, not our data (owner, 2026-12-20).
 - **Never push** (branch or tag) and never act on GitHub unless the owner
   says so for that action. Commits stay local until then.
 - **Never commit a signing key or password**, not even a "public" debug
@@ -78,7 +81,8 @@ and is learning Dart, Kotlin and the rest through this project and Coffer.
 | `app/lib/security/` | The password strength estimate |
 | `app/lib/ui/` | Screens: the full-screen stream, the in-feed menu, turning (record [0008](docs/decisions/0008-stream-fills-the-screen.md)); picture settings and the bandwidth bar (record [0012](docs/decisions/0012-picture-settings-and-bandwidth.md)) |
 | `app/lib/platform/` | Calls into Android- and Windows-only code: picture-in-picture, points over other apps (record [0010](docs/decisions/0010-show-points-live.md)), direct connections (record [0013](docs/decisions/0013-direct-connections-and-search-again.md)) |
-| `app/android/.../kotlin/` | Android side: capture service and wake locks, notifications, picture-in-picture, the points overlay, the phone's sound (`SoundCapture.kt`, which reaches into flutter_webrtc: its version is pinned), Wi-Fi Direct (`DirectLink.kt`) |
+| `app/android/.../kotlin/` | Android side: capture service and wake locks, notifications, picture-in-picture, the points overlay, the phone's sound (`SoundCapture.kt`, which reaches into flutter_webrtc), Wi-Fi Direct (`DirectLink.kt`) |
+| `app/third_party/flutter_webrtc/` | flutter_webrtc 1.7.0, carried with one marked change (record [0014](docs/decisions/0014-carry-a-patched-flutter-webrtc.md), `SCREEN_PATCH.md`). Not our code: no licence header, keep changes minimal and marked |
 | `app/windows/runner/` | Windows side: `window_bridge.cpp` (small window), `points_overlay.cpp` |
 | `app/test/` | Unit and screen tests (no device needed) |
 | `app/integration_test/` | Tests that run on a real computer (screen capture, WebRTC) |
