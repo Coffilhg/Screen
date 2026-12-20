@@ -150,12 +150,31 @@ rooms again, to speed the search up or at least to feel in control.
     routes cost something;
   - this pair used VP8 decoded in software, where the earlier pairs used
     H.264 in hardware; not looked into yet.
+- 2026-12-20, the same pair with a changed flutter_webrtc (a local copy,
+  for this test only, with `options.disableNetworkMonitor = true` where
+  the plugin builds WebRTC's factory):
+  - the video went over the direct link: about 16 MB in 10 seconds on
+    the viewer's direct interface, a few kilobytes on its Wi-Fi. It
+    started without the 8-second wait;
+  - over a minute: 29 fps on average (1 of 45 readings under 15), no
+    packets lost; the host's bandwidth estimate rose to about 34 Mbit/s,
+    so it sent at Screen's ceiling of 20 Mbit/s. Through the router the
+    same phones managed 17 fps and 1-3 Mbit/s;
+  - the host encoded VP8 in hardware; the viewer decoded it in software
+    (the VP8 question above);
+  - not checked with the change: the normal path through the router
+    (the owner's phone was needed by another agent), computers, and
+    what turning WebRTC's network monitor off costs elsewhere (it no
+    longer follows Android's network changes, such as Wi-Fi to mobile
+    data). The change was removed again; keeping it means carrying a
+    changed copy of the plugin.
 
 ## Not verified
 
-- Video over Wi-Fi Direct at all: no pairing carried it (Android 12, 15
-  and 16 tried). Whether WebRTC without its network tie (a changed
-  flutter_webrtc) can, and whether it is then faster than the router,
-  is open.
+- Video over Wi-Fi Direct with the released app: no pairing carried it
+  (Android 12, 15 and 16 tried). With a changed flutter_webrtc it did,
+  much faster than the router, on one pair (Android 15 host, Android 16
+  viewer); the router path, the Android 12 phone and computers were not
+  checked with that change.
 - The reload button on a computer (tested by a unit test; seen on both
   phones' home pages).
