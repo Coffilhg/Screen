@@ -1,7 +1,7 @@
 # 0013 — Direct connections between phones; searching again by hand
 
-Status: Accepted (2026-12-20); the viewer side is built but not yet tried
-on a phone
+Status: Accepted (2026-12-20); a phone joins directly, but with an Android
+12 host the video still goes through the router (see "What we tried")
 
 ## Context
 
@@ -36,8 +36,15 @@ rooms again, to speed the search up or at least to feel in control.
      Joining one joins the group with that name and passphrase, without a
      prompt on the host, then joins the room at the host's address on the
      group as for any room;
-   - the viewer's video then uses only routes on the group's network, so
-     it does not fall back to the router when both phones are on it too;
+   - the host's announcement on the network (record
+     [0007](0007-finding-rooms-ask-and-answer.md)) also carries the
+     group's name and passphrase while direct is on, so a phone on the
+     same Wi-Fi offers the Direct room even when Wi-Fi Direct's own advert
+     does not reach it (it did not, in the test);
+   - the viewer's video first tries only routes on the group's network;
+     if that does not connect within 8 seconds, it tries the router's too
+     and says so ("The video goes through the router … The chat stays on
+     the direct connection");
    - leaving the room leaves the group; stopping the share ends it.
 3. **Security is unchanged.** Anyone nearby can read the advert and join
    the group, as anyone on a home network can reach a room. The room's key
@@ -59,13 +66,39 @@ rooms again, to speed the search up or at least to feel in control.
   starts. Measured: with location on, the leftover was removed at once;
   with location off on Android 12, Android hides the group from apps and
   it stays until location is turned on or Wi-Fi restarts.
-- The viewer side could not be tried: the owner's phone, the only other
-  Android phone, was being used by another agent at the time (its app was
-  reinstalled and brought to the front mid-test).
+- First try at the viewer side failed for an outside reason: the owner's
+  phone, the only other Android phone, was being used by another agent
+  at the time (its app was reinstalled and brought to the front
+  mid-test).
+- 2026-12-20, with the owner's phone (Android 16) as viewer and the
+  second phone (Android 12) as host, both also on the home Wi-Fi:
+  - Wi-Fi Direct's advert did not reach the viewer within 20 seconds.
+    The room's details in the network announcement made the Direct room
+    appear at once;
+  - the host looking for devices (to stay findable) made joining fail:
+    while it searched, its radio missed the viewer's request ("no
+    response"). Dropped; joining then worked in about 4 seconds, and the
+    room (password, chat) ran over the direct link;
+  - the video did not: WebRTC on the Android 12 host offered no route on
+    its group owner's interface, which Android does not list as a
+    network. Two WebRTC switches were tried
+    (`WebRTC-AndroidNetworkMonitor-IsAdapterAvailable/Disabled/`, then
+    also `WebRTC-BindUsingInterfaceName/Enabled/`): the route then
+    appeared, but WebRTC could not open a socket on it ("UDP socket
+    creation failed"). Both switches were dropped again (they also widen
+    WebRTC to other interfaces, such as mobile data). The viewer side
+    (Android 16) had no such trouble with its own interface;
+  - hence the fallback to the router after 8 seconds, checked on a
+    computer (`integration_test/direct_fallback_test.dart`: a "direct
+    network" that does not exist; the video arrived after the wait).
+  - The second phone uses the router's 2.4 GHz band, which explains its
+    low figures in record 0012; the direct group used the same channel.
 
 ## Not verified
 
-- A phone joining a direct room, and whether direct is faster than the
-  router on the owner's network.
+- Video over Wi-Fi Direct at all: whether a host on Android 13 or newer
+  can send it (only an Android 12 host was available), and whether it is
+  then faster than the router.
+- The fallback on phones (checked on a computer only).
 - The reload button on a computer (tested by a unit test; seen on both
   phones' home pages).

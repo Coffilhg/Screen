@@ -92,6 +92,7 @@ flutter analyze
 dart format lib test integration_test
 flutter test
 flutter test integration_test/screen_share_test.dart -d windows
+flutter test integration_test/direct_fallback_test.dart -d windows
 # A diagnostic viewer for a real room (see the file's header):
 flutter test integration_test/watch_room_test.dart -d windows
 flutter build windows --release

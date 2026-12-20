@@ -116,6 +116,22 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
+  /// Rooms to join directly: those whose adverts came over Wi-Fi Direct,
+  /// and those on the network whose host offers a direct connection too.
+  List<FoundRoom> _directRooms() {
+    final rooms = {..._direct};
+    if (_directPossible) {
+      for (final room in _rooms) {
+        final offer = room.directOffer;
+        final key = base64Encode(room.key);
+        if (offer != null && !rooms.containsKey(key)) {
+          rooms[key] = room.asDirect(offer);
+        }
+      }
+    }
+    return rooms.values.toList();
+  }
+
   /// The reload button: forgets both lists and asks everyone again.
   Future<void> _searchAgain() async {
     _searchingTimer?.cancel();
@@ -253,7 +269,7 @@ class _HomePageState extends State<HomePage> {
                     style: TextStyle(color: theme.colorScheme.error),
                   ),
                 )
-              else if (_rooms.isEmpty && _direct.isEmpty)
+              else if (_rooms.isEmpty && _directRooms().isEmpty)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 24),
                   child: Text(
@@ -262,7 +278,7 @@ class _HomePageState extends State<HomePage> {
                     textAlign: TextAlign.center,
                   ),
                 ),
-              for (final room in [..._rooms, ..._direct.values])
+              for (final room in [..._rooms, ..._directRooms()])
                 _RoomTile(
                   room,
                   onTap: () {

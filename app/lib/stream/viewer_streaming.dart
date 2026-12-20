@@ -43,8 +43,11 @@ const _logStats = bool.fromEnvironment('SCREEN_STATS');
 class ViewerStreaming {
   /// [onlyNetwork]: an address prefix such as "192.168.49." when the room
   /// was joined over Wi-Fi Direct (record 0013). Only routes on that
-  /// network are used then, so the video takes the direct path and not
-  /// the router, which both phones may also be on.
+  /// network are tried first, so the video takes the direct path and not
+  /// the router, which both phones may also be on. If that does not
+  /// connect in [directWait], the other routes are tried too: measured
+  /// with an Android 12 host, WebRTC could not send over its Wi-Fi Direct
+  /// group at all, so the video went nowhere.
   ViewerStreaming(this._client, this.renderer, {this.onlyNetwork}) {
     _subscription = _client.signals.listen(_onSignal);
     _timer = Timer.periodic(const Duration(seconds: 2), (_) => _measure());
@@ -75,13 +78,49 @@ class ViewerStreaming {
   final RoomClient _client;
   final String? onlyNetwork;
 
-  // Whether a route candidate may be used (see [onlyNetwork]).
+  /// How long the direct path gets before the router is tried too.
+  static const directWait = Duration(seconds: 8);
+
+  // Routes held back while only the direct network is tried: the host's,
+  // and this device's own (not yet sent).
+  final _heldRemote = <RTCIceCandidate>[];
+  final _heldLocal = <RTCIceCandidate>[];
+  bool _wide = false; // every network allowed now
+  bool _connected = false;
+  Timer? _fallback;
+
+  // Whether a route may be tried now: never over TCP (UDP only), and
+  // only on [onlyNetwork] until the direct path has had its chance.
   bool _usable(String candidate) {
-    if (isTcpCandidate(candidate)) return false; // UDP only
     final prefix = onlyNetwork;
-    if (prefix == null) return true;
+    if (prefix == null || _wide) return true;
     return candidateAddress(candidate)?.startsWith(prefix) ?? false;
   }
+
+  /// The direct path did not connect in time: tries the router too.
+  Future<void> _widen(RTCPeerConnection connection) async {
+    if (_wide || _connected || _connection != connection) return;
+    _wide = true;
+    _report(
+      'The video goes through the router: these phones could not send it '
+      'directly. The chat stays on the direct connection.',
+    );
+    for (final candidate in _heldRemote) {
+      await connection.addCandidate(candidate);
+    }
+    for (final candidate in _heldLocal) {
+      await _sendCandidate(candidate);
+    }
+    _heldRemote.clear();
+    _heldLocal.clear();
+  }
+
+  Future<void> _sendCandidate(RTCIceCandidate candidate) =>
+      _client.sendSignal(Msg.candidate, {
+        'candidate': candidate.candidate,
+        'sdpMid': candidate.sdpMid,
+        'sdpMLineIndex': candidate.sdpMLineIndex,
+      });
 
   /// Where the video is drawn; shown by an `RTCVideoView`.
   final RTCVideoRenderer renderer;
@@ -103,12 +142,16 @@ class ViewerStreaming {
         await _answer(data);
       } else if (type == Msg.candidate) {
         final text = data['candidate'] as String?;
-        if (text != null && !_usable(text)) return;
+        if (text == null || isTcpCandidate(text)) return; // UDP only
         final candidate = RTCIceCandidate(
           text,
           data['sdpMid'] as String?,
           data['sdpMLineIndex'] as int?,
         );
+        if (!_usable(text)) {
+          _heldRemote.add(candidate);
+          return;
+        }
         final connection = _connection;
         if (connection == null) {
           _early.add(candidate);
@@ -125,6 +168,8 @@ class ViewerStreaming {
     _report('Connecting…');
     await _connection?.close();
     _sound.clear();
+    _fallback?.cancel();
+    _connected = false;
     final connection = await createPeerConnection(peerConfiguration);
     connection.onTrack = (event) {
       // The host's sound plays by itself as soon as it arrives; muting
@@ -138,6 +183,7 @@ class ViewerStreaming {
     connection.onConnectionState = (state) {
       switch (state) {
         case RTCPeerConnectionState.RTCPeerConnectionStateConnected:
+          _connected = true;
           _report('Connected');
         case RTCPeerConnectionState.RTCPeerConnectionStateFailed:
           _report(
@@ -149,13 +195,16 @@ class ViewerStreaming {
     };
     connection.onIceCandidate = (candidate) {
       final text = candidate.candidate;
-      if (text == null || !_usable(text)) return;
-      _client.sendSignal(Msg.candidate, {
-        'candidate': candidate.candidate,
-        'sdpMid': candidate.sdpMid,
-        'sdpMLineIndex': candidate.sdpMLineIndex,
-      });
+      if (text == null || isTcpCandidate(text)) return; // UDP only
+      if (_usable(text)) {
+        _sendCandidate(candidate);
+      } else {
+        _heldLocal.add(candidate);
+      }
     };
+    if (onlyNetwork != null && !_wide) {
+      _fallback = Timer(directWait, () => _widen(connection));
+    }
     await connection.setRemoteDescription(
       RTCSessionDescription(offer['sdp'] as String?, offer['type'] as String?),
     );
@@ -211,6 +260,7 @@ class ViewerStreaming {
 
   Future<void> close() async {
     _timer.cancel();
+    _fallback?.cancel();
     await _subscription.cancel();
     await _connection?.close();
     _connection = null;

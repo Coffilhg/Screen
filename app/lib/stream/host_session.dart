@@ -143,13 +143,14 @@ class HostSession {
     (await SharedPreferences.getInstance()).setBool('direct.host', on).ignore();
     if (!on) {
       direct.value = const DirectHosting();
+      server.directGroup = null;
       await DirectLink.stopHosting();
       return;
     }
     direct.value = const DirectHosting(starting: true);
     try {
       await DirectLink.ensureReady();
-      final network = await DirectLink.host(
+      final (network, passphrase) = await DirectLink.host(
         name: server.roomName,
         host: server.hostName,
         key: Uint8List.fromList(server.publicKey),
@@ -161,6 +162,7 @@ class HostSession {
         return;
       }
       direct.value = DirectHosting(network: network);
+      server.directGroup = {'g': network, 's': passphrase};
     } on DirectException catch (error) {
       direct.value = DirectHosting(problem: error.message);
     }

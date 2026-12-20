@@ -37,9 +37,11 @@ about what is on it.
 - **Small window** (picture-in-picture): viewers keep watching, turned as
   they like; hosts keep the chat in view. Also from the notification. On
   Windows the window shrinks into a corner, on top of the others.
-- **Direct connections** (Android 10+): a host can let phones nearby join
-  without the router (Wi-Fi Direct), often faster on a busy Wi-Fi. They
-  appear in the list marked Direct; the room's password still applies.
+- **Direct connections** (Android 10+, being tried out): a host can let
+  phones nearby join without the router (Wi-Fi Direct). They appear in
+  the list marked Direct; the room's password still applies. So far the
+  room and chat run over it, while the video from an Android 12 host
+  still goes through the router.
 - **Find rooms** on the network automatically (the reload button searches
   again at once), or join by typing the host's
   address.

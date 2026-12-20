@@ -68,6 +68,7 @@ class FoundRoom {
     required this.seen,
     this.sameName = false,
     this.direct,
+    this.directOffer,
   });
 
   /// The room's public key; joining checks the room still has it.
@@ -91,6 +92,25 @@ class FoundRoom {
   /// join its group. Its [address] is then only known after joining.
   final DirectGroup? direct;
 
+  /// A room found on the network whose host also offers a direct
+  /// connection: the home page then lists it a second time, as Direct.
+  final DirectGroup? directOffer;
+
+  /// This room joined through its direct group instead.
+  FoundRoom asDirect(DirectGroup group) => FoundRoom(
+    key: key,
+    id: id,
+    name: name,
+    host: host,
+    address: '',
+    port: port,
+    locked: locked,
+    viewers: viewers,
+    seen: seen,
+    sameName: sameName,
+    direct: group,
+  );
+
   FoundRoom _with({required bool sameName}) => FoundRoom(
     key: key,
     id: id,
@@ -103,6 +123,7 @@ class FoundRoom {
     seen: seen,
     sameName: sameName,
     direct: direct,
+    directOffer: directOffer,
   );
 }
 
@@ -408,8 +429,17 @@ class RoomBrowser {
       locked: json['locked'] == true,
       viewers: json['viewers'] is int ? json['viewers'] as int : 0,
       seen: DateTime.now(),
+      directOffer: _directGroup(json['direct']),
     );
     _changes.add(_sorted());
+  }
+
+  static DirectGroup? _directGroup(Object? value) {
+    if (value is! Map) return null;
+    final network = value['g'], passphrase = value['s'];
+    if (network is! String || passphrase is! String) return null;
+    if (!network.startsWith('DIRECT-') || passphrase.length < 8) return null;
+    return DirectGroup(network, passphrase);
   }
 
   void _expire() {

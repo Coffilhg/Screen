@@ -132,7 +132,8 @@ class DirectLink(private val context: Context) {
                     val advert = room + mapOf("g" to network, "s" to passphrase)
                     val service = WifiP2pDnsSdServiceInfo.newInstance(NAME, TYPE, advert)
                     manager.addLocalService(channel, service, object : WifiP2pManager.ActionListener {
-                        override fun onSuccess() = done(mapOf("network" to network))
+                        override fun onSuccess() =
+                            done(mapOf("network" to network, "passphrase" to passphrase))
 
                         override fun onFailure(reason: Int) =
                             done(failure("The room could not be announced nearby (${reasonText(reason)})."))
@@ -197,6 +198,9 @@ class DirectLink(private val context: Context) {
                 }
             },
         )
+        // Looking for devices first: some phones send the room questions
+        // only to devices they have already seen.
+        manager.discoverPeers(channel, null)
         manager.clearServiceRequests(channel, after {
             manager.addServiceRequest(channel, WifiP2pDnsSdServiceRequest.newInstance(), after {
                 manager.discoverServices(channel, object : WifiP2pManager.ActionListener {

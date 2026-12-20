@@ -205,7 +205,16 @@ class RoomServer {
     'port': port,
     'locked': locked,
     'viewers': viewerCount,
+    // How to join the host's Wi-Fi Direct group, while it is on (record
+    // 0013): the same as its advert over Wi-Fi Direct, so a phone on this
+    // network can take the direct path even if that advert does not reach
+    // it.
+    'direct': ?directGroup,
   };
+
+  /// The host's Wi-Fi Direct group, as {"g": name, "s": passphrase}, or
+  /// null when it is off (record 0013).
+  Map<String, String>? directGroup;
 
   /// Posts a chat message from the host.
   void sendHostChat(String text, {bool quick = false}) {

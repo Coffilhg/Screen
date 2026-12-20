@@ -166,8 +166,8 @@ abstract final class DirectLink {
   static Future<void> leave() => AndroidBridge.directLeave();
 
   /// For a host: makes the group and advertises the room in it. Returns
-  /// the group's name.
-  static Future<String> host({
+  /// the group's name and passphrase.
+  static Future<(String, String)> host({
     required String name,
     required String host,
     required Uint8List key,
@@ -181,8 +181,10 @@ abstract final class DirectLink {
       'p': '$port',
       'l': locked ? '1' : '0',
     });
-    final network = answer?['network'];
-    if (network is String) return network;
+    final network = answer?['network'], passphrase = answer?['passphrase'];
+    if (network is String && passphrase is String) {
+      return (network, passphrase);
+    }
     throw DirectException(
       '${answer?['error'] ?? 'The direct connection could not start.'}',
     );
