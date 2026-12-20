@@ -1,8 +1,8 @@
 # 0013 — Direct connections between phones; searching again by hand
 
-Status: Accepted (2026-12-20); a phone joins directly, but with an Android
-12 phone on either side the video still goes through the router, and
-then more slowly (see "What we tried")
+Status: Accepted (2026-12-20); a phone joins directly, but the video
+still goes through the router: WebRTC on Android, as flutter_webrtc sets
+it up, cannot use a Wi-Fi Direct link (see "What we tried")
 
 ## Context
 
@@ -116,12 +116,46 @@ rooms again, to speed the search up or at least to feel in control.
     Android 12), "Search again" did not check again, so the location
     warning stayed after location was turned on. It now checks again;
     seen on the second phone.
+- 2026-12-20, two phones on Android 13 or newer: a third phone (Android
+  15) as host with direct on, the owner's phone (Android 16) as viewer,
+  same test pattern at 720p and 30 fps:
+  - the Direct room appeared and joining worked, as before; the video
+    again went through the router (byte counters as above);
+  - WebRTC's own log showed why, on both phones. It listed the direct
+    link's network (`p2p-wlan0-0`), but the route it gathered there
+    carried the Wi-Fi's address. WebRTC on Android ties each socket to a
+    network Android knows, looks that network up by interface name, and
+    accepts a name that merely contains another one: `p2p-wlan0-0`
+    contains `wlan0`, so the direct link's sockets were tied to the
+    Wi-Fi. (The Android 12 phone's interface, `p2p0`, matched nothing,
+    hence no route at all there.)
+  - tried: `WebRTC-BindUsingInterfaceName/Disabled/` with
+    `WebRTC-AndroidNetworkMonitor-IsAdapterAvailable/Disabled/`, set
+    through `PeerConnectionFactory.initializeFieldTrials` right after
+    flutter_webrtc's own start. WebRTC then found no Android network for
+    the direct link and refused to open sockets on it ("UDP socket
+    creation failed"); on the host the Wi-Fi's sockets failed at first
+    too. Removed again, never kept;
+  - so WebRTC on Android uses only networks Android lists, and Android
+    listed no Wi-Fi Direct link on any phone tried (Android 12, 15, 16).
+    WebRTC has an option that drops this tie
+    (`PeerConnectionFactory.Options.disableNetworkMonitor`), but
+    flutter_webrtc 1.7.0 builds WebRTC's factory itself and offers no
+    way to set it: using it needs a changed copy of the plugin;
+  - frame rates at the viewer: direct joined with the video through the
+    router, 17 fps on average over 171 two-second readings (87 under
+    15); with the switches above (video still through the router), 29
+    fps over 35 readings (none under 15). Wi-Fi varies and the second
+    run was much shorter, so this only hints that the extra, broken
+    routes cost something;
+  - this pair used VP8 decoded in software, where the earlier pairs used
+    H.264 in hardware; not looked into yet.
 
 ## Not verified
 
-- Video over Wi-Fi Direct at all: no pairing tried so far carried it, and
-  each included the Android 12 phone. Two phones on Android 13 or newer
-  were not available, so whether such a pair can, and whether it is then
-  faster than the router, is open.
+- Video over Wi-Fi Direct at all: no pairing carried it (Android 12, 15
+  and 16 tried). Whether WebRTC without its network tie (a changed
+  flutter_webrtc) can, and whether it is then faster than the router,
+  is open.
 - The reload button on a computer (tested by a unit test; seen on both
   phones' home pages).
