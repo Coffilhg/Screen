@@ -1,7 +1,8 @@
 # 0013 — Direct connections between phones; searching again by hand
 
 Status: Accepted (2026-12-20); a phone joins directly, but with an Android
-12 host the video still goes through the router (see "What we tried")
+12 phone on either side the video still goes through the router, and
+then more slowly (see "What we tried")
 
 ## Context
 
@@ -93,12 +94,34 @@ rooms again, to speed the search up or at least to feel in control.
     network" that does not exist; the video arrived after the wait).
   - The second phone uses the router's 2.4 GHz band, which explains its
     low figures in record 0012; the direct group used the same channel.
+- 2026-12-20, the other way round: the owner's phone (Android 16) as host
+  with direct on, the second phone (Android 12) as viewer. Both shared the
+  host's test pattern at a fixed 720p and 30 fps (diagnostic build,
+  record 0012):
+  - the Direct room appeared at once (from the network announcement);
+    joining took about 6 seconds, and the room ran over the direct link;
+  - the video again did not use it. The byte counters showed the video on
+    both phones' router link and only the room's few kilobytes on the
+    direct one. The video arrived after the 8-second wait, so the
+    fallback works on phones too. So an Android 12 phone fails on the
+    direct link both as host and as viewer; the Android 16 phone had no
+    trouble as viewer, and was not tried with another newer phone as
+    host (only one was available);
+  - with the direct link up and the video through the router, the viewer
+    averaged 13 fps (40 of 53 two-second readings under 15). Through the
+    router alone, right after, it averaged 22 fps (7 of 26 under 15).
+    Wi-Fi varies from minute to minute, but the gap suggests that keeping
+    a direct link up costs the radio time the video needs;
+  - found and fixed: after a failed direct start (location off on
+    Android 12), "Search again" did not check again, so the location
+    warning stayed after location was turned on. It now checks again;
+    seen on the second phone.
 
 ## Not verified
 
-- Video over Wi-Fi Direct at all: whether a host on Android 13 or newer
-  can send it (only an Android 12 host was available), and whether it is
-  then faster than the router.
-- The fallback on phones (checked on a computer only).
+- Video over Wi-Fi Direct at all: no pairing tried so far carried it, and
+  each included the Android 12 phone. Two phones on Android 13 or newer
+  were not available, so whether such a pair can, and whether it is then
+  faster than the router, is open.
 - The reload button on a computer (tested by a unit test; seen on both
   phones' home pages).

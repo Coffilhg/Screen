@@ -145,7 +145,9 @@ class _HomePageState extends State<HomePage> {
       if (mounted) setState(() => _searching = false);
     });
     await _browser?.rescan();
-    if (_directOn) await _startDirect(ask: false);
+    // Also after a failed start (location was off, say): checking again is
+    // how its warning goes away once the person has fixed the cause.
+    if (_directOn || _directProblem != null) await _startDirect(ask: false);
   }
 
   Future<void> _loadName() async {
