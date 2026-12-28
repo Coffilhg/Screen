@@ -29,11 +29,45 @@ android {
         versionName = flutter.versionName
     }
 
+    // Release signing (record 0015). The key itself never enters the
+    // repository: CI writes it to a temporary file from the AndroidKeystore
+    // environment's secrets and passes its path and passwords in these
+    // environment variables. `System.getenv` returns null for a variable that
+    // is not set, so `?.takeIf { it.isNotEmpty() }` turns "unset" and "empty"
+    // into the same null.
+    val keystorePath = System.getenv("SCREEN_KEYSTORE_PATH")?.takeIf { it.isNotEmpty() }
+    val keystorePassword = System.getenv("SCREEN_KEYSTORE_PASSWORD")?.takeIf { it.isNotEmpty() }
+    val keyAlias = System.getenv("SCREEN_KEY_ALIAS")?.takeIf { it.isNotEmpty() }
+    val keyPassword = System.getenv("SCREEN_KEY_PASSWORD")?.takeIf { it.isNotEmpty() }
+    val hasReleaseKey =
+        keystorePath != null && keystorePassword != null && keyAlias != null && keyPassword != null
+
+    signingConfigs {
+        if (hasReleaseKey) {
+            // `create` adds a named signing setup next to Flutter's "debug".
+            create("release") {
+                storeFile = file(keystorePath!!)
+                storePassword = keystorePassword
+                this.keyAlias = keyAlias
+                this.keyPassword = keyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Without the variables (a build on your own computer) the
+            // release build falls back to Flutter's debug key, so
+            // `flutter build apk --release` keeps working locally. Phones
+            // refuse to install one over the other without uninstalling
+            // first, because the two keys differ.
+            signingConfig =
+                if (hasReleaseKey) {
+                    signingConfigs.getByName("release")
+                } else {
+                    logger.warn("Screen: no release key set, signing with the debug key")
+                    signingConfigs.getByName("debug")
+                }
         }
     }
 }

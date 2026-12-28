@@ -157,6 +157,10 @@ jobs:
     needs: check
     if: inputs.android || inputs.release_tag != ''
     runs-on: ubuntu-latest
+    # The signing secrets are environment secrets (record 0015): only a job
+    # that names this environment can read them, and the environment's own
+    # rules (such as which branches may use it) are set on GitHub.
+    environment: AndroidKeystore
     steps:
       # actions/checkout cannot fetch this SHA-256 repository (record 0003),
       # so it is cloned with plain git. The token goes in a request header,
@@ -181,11 +185,53 @@ jobs:
         with:
           channel: stable
           cache: true
-      # One APK per processor type keeps each download small.
-      # Signed with Flutter's debug key for now; a key of our own comes later,
-      # and installing over a build signed with a different key will then
-      # require uninstalling first.
-      - run: flutter build apk --release --split-per-abi
+      # The key is written to the runner's temporary folder, outside the
+      # clone, and deleted by the last step whatever happens. A missing
+      # secret stops the build instead of silently signing with the debug
+      # key, so a published APK is always signed with our own key.
+      - name: Write the signing key
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::The AndroidKeystore environment has no ANDROID_$name secret"
+              exit 1
+            fi
+          done
+          key="$RUNNER_TEMP/screen-release.jks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$key"
+          echo "SCREEN_KEYSTORE_PATH=$key" >> "$GITHUB_ENV"
+      # One APK per processor type keeps each download small. Installing
+      # over a build signed with the debug key needs an uninstall first.
+      - name: Build APKs
+        env:
+          SCREEN_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          SCREEN_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          SCREEN_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: flutter build apk --release --split-per-abi
+      # Proves every APK carries a valid signature from our key and prints
+      # the key's public fingerprint (not a secret) so it can be compared
+      # with the one on the offline copy.
+      - name: Check the signatures
+        shell: bash
+        run: |
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          for apk in build/app/outputs/flutter-apk/app-*-release.apk; do
+            "$tools/apksigner" verify --print-certs "$apk" | grep -E 'Signer #1 certificate (DN|SHA-256)'
+            if "$tools/apksigner" verify --print-certs "$apk" | grep -q 'CN=Android Debug'; then
+              echo "::error::$apk is signed with the debug key"
+              exit 1
+            fi
+          done
+      - name: Delete the signing key
+        if: always()
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/screen-release.jks"
       - uses: actions/upload-artifact@v7
         with:
           name: screen-android

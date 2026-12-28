@@ -20,6 +20,7 @@ is that nobody (including us, later) has to rediscover a dead end.
 | [0012](0012-picture-settings-and-bandwidth.md) | The host chooses the picture; Auto fits it to the bandwidth | Accepted |
 | [0013](0013-direct-connections-and-search-again.md) | Direct connections between phones (Wi-Fi Direct); searching again by hand | Accepted; video over it needs record 0014 |
 | [0014](0014-carry-a-patched-flutter-webrtc.md) | Carry a patched flutter_webrtc so the video can use a direct link | Accepted |
+| [0015](0015-android-release-signing.md) | Android release builds are signed with our own key from CI | Accepted |
 
 ## Adding or changing a decision
 

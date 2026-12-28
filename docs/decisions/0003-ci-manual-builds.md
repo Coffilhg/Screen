@@ -33,7 +33,8 @@ repository on GitHub uses SHA-256 git object names.
   guess them.
 - macOS and iOS jobs are left out while the repository is private: macOS
   machines cost far more build minutes than Linux ones.
-- Android builds are signed with Flutter's debug key until the project has
+- Superseded by [0015](0015-android-release-signing.md) (2026-12-28):
+  Android builds were signed with Flutter's debug key until the project had
   its own key. Installing a build signed with another key requires
   uninstalling first.
 
@@ -41,3 +42,5 @@ repository on GitHub uses SHA-256 git object names.
 
 - 2026-12-13 (prototype): `actions/checkout` could not clone the SHA-256
   repository; a step with plain `git clone` worked.
+- 2026-12-28: signing moved to the project's own key from environment
+  secrets; see [0015](0015-android-release-signing.md).
