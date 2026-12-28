@@ -96,9 +96,43 @@ class HostStreaming {
     }
   }
 
+  /// Puts HEVC (H265) at the front of the video formats this host offers.
+  ///
+  /// HEVC needs about half the data of H264 for the same picture, which
+  /// matters on a busy 2.4 GHz Wi-Fi: in our tests a phone sending HEVC
+  /// showed 14-27 frames a second where H264 showed 3-11 (record 0011).
+  /// Only the order changes, nothing is removed: a viewer that cannot
+  /// take HEVC answers with the next format it can (H264), so this is
+  /// safe to offer everyone.
+  ///
+  /// Kept to Android hosts because that is all we measured; computers
+  /// keep WebRTC's own order.
+  Future<void> _preferHevc(RTCPeerConnection connection) async {
+    // `?? []`: the plugin may report no list at all; treat it as empty.
+    final all = (await getRtpSenderCapabilities('video')).codecs ?? [];
+    final hevc = all.where((c) => c.mimeType == 'video/H265').toList();
+    if (hevc.isEmpty) return; // this phone cannot send HEVC
+    final rest = all.where((c) => c.mimeType != 'video/H265');
+    for (final t in await connection.getTransceivers()) {
+      if (t.sender.track?.kind == 'video') {
+        // `...` spreads both lists into one new list, HEVC first.
+        await t.setCodecPreferences([...hevc, ...rest]);
+      }
+    }
+  }
+
   Future<void> _connect(String viewerId) async {
     try {
       final connection = await createPeerConnection(peerConfiguration);
+      if (_logStats) {
+        // Which video formats this device can send (HEVC is H265).
+        final codecs = await getRtpSenderCapabilities('video');
+        // ignore: avoid_print
+        print(
+          'screen-stats host codecs: '
+          '${codecs.codecs?.map((c) => c.mimeType).toSet().join(' ')}',
+        );
+      }
       final peer = _Peer(connection);
       _connections[viewerId] = peer;
       for (final track in _stream.getTracks()) {
@@ -111,6 +145,10 @@ class HostStreaming {
         }
       }
       await peer.configure(_settings);
+      // Offer HEVC (H265) first when this phone can send it (record 0011).
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        await _preferHevc(connection);
+      }
       // Network routes found by WebRTC go to the viewer as they turn up.
       connection.onIceCandidate = (candidate) {
         final text = candidate.candidate;

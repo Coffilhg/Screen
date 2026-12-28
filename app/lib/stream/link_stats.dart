@@ -66,6 +66,9 @@ class LinkReading {
     this.audioLevel,
     this.keyFrames,
     this.frames,
+    this.bufferMs,
+    this.freezes,
+    this.roundTripMs,
   });
 
   /// "udp host": the protocol and kind of route in use; null before the
@@ -96,6 +99,19 @@ class LinkReading {
   /// Full pictures ("key frames") sent or received so far, and all frames.
   /// Every other frame only carries what changed since the one before.
   final int? keyFrames, frames;
+
+  /// How long frames waited in the viewer's jitter buffer before being
+  /// shown, on average since the last reading, in milliseconds (viewer
+  /// only). The buffer smooths out uneven arrival at the cost of delay.
+  final num? bufferMs;
+
+  /// How often the picture stood still for noticeably long since the
+  /// viewer joined (WebRTC's own "freeze" count, viewer only).
+  final int? freezes;
+
+  /// Time for a packet to go to the other device and back, in
+  /// milliseconds, as WebRTC measures it on the route in use.
+  final num? roundTripMs;
 
   /// Video and sound together.
   num? get rate => videoRate == null && audioRate == null
@@ -128,6 +144,9 @@ class LinkReading {
       if (limit != null) 'limit $limit',
       if (lost != null) 'lost $lost',
       if (keyFrames != null) 'full $keyFrames of ${frames ?? '?'}',
+      if (bufferMs != null) 'buffer ${bufferMs!.round()} ms',
+      if (freezes != null) 'freezes $freezes',
+      if (roundTripMs != null) 'trip ${roundTripMs!.round()} ms',
     ];
     return parts.join(' · ');
   }
@@ -151,6 +170,11 @@ class LinkStats {
   num? _videoBytes;
   num? _audioBytes;
   DateTime? _at;
+
+  // The jitter buffer's running totals at the previous reading: seconds
+  // waited by all frames so far, and how many frames that covers.
+  num? _bufferSeconds;
+  num? _bufferFrames;
 
   Future<String> line() async => (await read()).line();
 
@@ -181,7 +205,22 @@ class LinkStats {
     if (videoBytes is num) _videoBytes = videoBytes;
     if (audioBytes is num) _audioBytes = audioBytes;
 
+    // Average wait in the jitter buffer since the last reading: the growth
+    // of the total wait divided by the growth of the frame count.
+    num? bufferMs;
+    final waited = video?['jitterBufferDelay'];
+    final emitted = video?['jitterBufferEmittedCount'];
+    if (!sending && waited is num && emitted is num) {
+      final before = _bufferSeconds, count = _bufferFrames;
+      if (before != null && count != null && emitted > count) {
+        bufferMs = (waited - before) / (emitted - count) * 1000;
+      }
+      _bufferSeconds = waited;
+      _bufferFrames = emitted;
+    }
+
     final pair = _pair(reports, byId);
+    final trip = _number(pair?['currentRoundTripTime']);
     final local = byId[pair?['localCandidateId']];
     return LinkReading(
       route: local == null
@@ -207,6 +246,9 @@ class LinkStats {
         video?[sending ? 'keyFramesEncoded' : 'keyFramesDecoded'],
       ),
       frames: _int(video?[sending ? 'framesEncoded' : 'framesDecoded']),
+      bufferMs: bufferMs,
+      freezes: sending ? null : _int(video?['freezeCount']),
+      roundTripMs: trip == null ? null : trip * 1000,
     );
   }
 

@@ -81,6 +81,11 @@ while a video app played full screen; the viewer was the Windows computer.
    in stereo at 128 kbit/s, and the voice-call processing (echo and noise
    cancelling, gain control) is off, so music keeps its loudness.
 6. **Viewers can switch the sound off** in the menu.
+7. **Android hosts offer HEVC (H.265) first** (`_preferHevc` in
+   `host_streaming.dart`). It needs about half the data of H.264 for the
+   same picture. Only the order of the offered formats changes: a viewer
+   that cannot take HEVC answers with H.264, as the Windows viewer does.
+   Computers keep WebRTC's own order, because only phones were measured.
 
 ## What we tried
 
@@ -98,11 +103,33 @@ while a video app played full screen; the viewer was the Windows computer.
   Auto picks each viewer's size from their bandwidth (1920 is its top
   step), with a 1 Mbit/s floor and a 20 Mbit/s ceiling; see
   [0012](0012-picture-settings-and-bandwidth.md).
+- 2026-12-28/29, codecs and two WebRTC switches, measured phone to phone
+  (the owner's Android 16 phone hosting a moving test pattern, the
+  Android 12 phone watching, both on a busy 2.4 GHz Wi-Fi with 8-12
+  devices; rounds of 110 s, frames counted as the viewer showed them):
+  - H.264: 3-11 frames shown per second over seven rounds, with the
+    network swinging more between rounds than any switch changed;
+  - HEVC: 27 and 14.5 frames per second in two rounds, encoded and
+    decoded in hardware on both phones. Kept (item 7);
+  - AV1 and VP9: the low-end phone decodes both in software (dav1d,
+    libvpx), and the one round of each, on a network that had got much
+    worse, showed under 1 frame per second. Not used;
+  - `zeroPlayoutDelay` (show frames as soon as decoded, as TailRemote
+    does): the viewer held frames 70-90 ms instead of 300-1000 ms while
+    they flowed, but its rounds stalled more. `enableWARP` (faster
+    connecting, video marked high priority on Wi-Fi): no clear change.
+    Neither is turned on;
+  - a Windows viewer of an Android host offering HEVC first got H.264
+    and played at 30 frames per second.
 - Planned and dropped: replacing the microphone's sound while it records
   (the indicator would show, and the microphone would really be open).
   The WebRTC build's switch to keep it closed made that unnecessary.
 
 ## Not verified
+
+- HEVC from a phone to iOS and macOS viewers (they may take it), and
+  phones whose hardware HEVC encoder misbehaves; one more paired round of
+  HEVC against H.264 on a quiet network.
 
 - The second (low-end) phone as a viewer of this build; phone to phone.
 - Windows sound at volume 0; sound from Linux and macOS hosts (not built).
