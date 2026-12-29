@@ -39,3 +39,11 @@ to run on several platforms, like Coffer, under the same policies.
 - How the screen itself travels: decided in
   [0005](0005-webrtc-screen-and-room-channel.md) (WebRTC video).
 - Which platforms can share their screen, and which only view.
+
+## What we tried
+
+- 2026-12-29, before the repository went public: the prototype branch
+  carried a committed debug signing key and links to the sessions that
+  wrote it, against this repository's rules. The owner chose to keep it
+  only as a local branch, `prototype`, and to delete it from GitHub, with
+  `main` as the default branch.

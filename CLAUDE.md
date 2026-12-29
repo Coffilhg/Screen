@@ -122,6 +122,6 @@ fails it, so run `dart format` before committing.
   recent git; a SHA-1 repository cannot push to it. CI clones with plain
   `git` because `actions/checkout` could not; see
   [0003](docs/decisions/0003-ci-manual-builds.md).
-- The Android-only prototype lives on its own branch (named in
-  `Reference/NOTES.md`); see
+- The Android-only prototype lives only in local clones, on the branch
+  `prototype` (it holds a committed debug key and must not be pushed); see
   [0002](docs/decisions/0002-flutter-fresh-start.md).

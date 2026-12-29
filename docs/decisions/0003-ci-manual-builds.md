@@ -44,3 +44,9 @@ repository on GitHub uses SHA-256 git object names.
   repository; a step with plain `git clone` worked.
 - 2026-12-28: signing moved to the project's own key from environment
   secrets; see [0015](0015-android-release-signing.md).
+- 2026-12-29, for the first public beta: asked whether builds should now
+  run on every push, the owner kept them by hand; releases start with the
+  workflow's release tag. The Flutter version is pinned
+  (`flutter-version`) to the one every local test used, so a release
+  builds what was tested. macOS and iOS stay out even though public
+  repositories build for free: nothing can be tried on Apple devices yet.

@@ -3,9 +3,9 @@
 Share your screen with the devices around you on the same Wi-Fi, and talk
 about what is on it.
 
-> Early development. Rooms, passwords, chat, pointing and screen sharing are
-> written and tested on a computer, but have not been tried on phones yet.
-> There is no release.
+> **Beta (0.1.0-beta.1).** Tried on three Android phones (Android 12, 15
+> and 16) and a Windows computer on one Wi-Fi. Expect rough edges, and
+> please report what you find.
 
 ## What it does
 
@@ -37,11 +37,11 @@ about what is on it.
 - **Small window** (picture-in-picture): viewers keep watching, turned as
   they like; hosts keep the chat in view. Also from the notification. On
   Windows the window shrinks into a corner, on top of the others.
-- **Direct connections** (Android 10+, being tried out): a host can let
+- **Direct connections** (Android 10+, experimental): a host can let
   phones nearby join without the router (Wi-Fi Direct). They appear in
-  the list marked Direct; the room's password still applies. So far the
-  room and chat run over it, while the video from an Android 12 host
-  still goes through the router.
+  the list marked Direct; the room's password still applies. The room,
+  chat and video run over it, but it was not faster than the router in
+  our tests, and some phone pairs fail to join.
 - **Find rooms** on the network automatically (the reload button searches
   again at once), or join by typing the host's
   address.
@@ -53,16 +53,46 @@ about what is on it.
   password, a bar shows roughly how hard it is to guess. Rooms without a
   password work too: anyone on the network can join them, but someone who
   only listens on the network still cannot read them.
+- **Efficient video:** Android phones send HEVC (H.265) to viewers that
+  can take it, which gave about twice the frame rate of H.264 on a busy
+  Wi-Fi in our tests; other viewers get H.264.
 - **Phones that lock:** a sharing phone keeps its screen on. If it is
   locked anyway, Android ends the sharing; viewers are told, and one tap
   after unlocking shares again in the same room.
 
 | System | Share | Watch | Tried so far |
 |---|---|---|---|
-| Android (Samsung phones first) | Yes | Yes | Two phones (Android 16 and 12) with a Windows computer on one Wi-Fi |
+| Android (Samsung phones first) | Yes | Yes | Three phones (Android 12, 15 and 16) and a Windows computer on one Wi-Fi |
 | Windows | Yes | Yes | With those phones |
-| Linux, macOS | Yes | Yes | Not built yet |
+| Linux | Yes | Yes | Not built or tried yet (the first release builds it) |
+| macOS | Yes | Yes | Not built yet |
 | iOS | Not yet | Join by address only | Not built yet |
+
+## Download
+
+Beta builds for Android, Windows and Linux are on the
+[Releases](https://github.com/Coffilhg/Screen/releases) page.
+
+- **Android:** take the APK for your phone's processor; almost every
+  recent phone wants `arm64-v8a`. Android asks to allow installing apps
+  from your browser or file manager. If you had a test build of Screen
+  installed before, uninstall it first: releases are signed with a
+  different key, and Android refuses to install over it.
+- **Windows:** unpack the zip anywhere and run `screen.exe`. Windows asks
+  whether Screen may use the network: allow private networks, or other
+  devices cannot find or join your rooms. If Windows says a file such as
+  `VCRUNTIME140.dll` is missing, install Microsoft's Visual C++
+  Redistributable (x64) and start Screen again.
+- **Linux:** unpack the archive and run `./screen`.
+
+## Known limitations
+
+- Every device must be on the same local network (or, for direct
+  connections, near each other). There is no internet relay.
+- A phone sharing from its own Mobile Hotspot, with no other network,
+  cannot be found in the list; join it by address instead.
+- On a busy 2.4 GHz Wi-Fi the picture drops frames; 5 GHz helps.
+- Only Android 10 and newer, and Windows, send their sound.
 
 ## Repository layout
 
@@ -85,8 +115,8 @@ flutter run -d windows
 
 Replace `windows` with `linux`, `macos` or a connected Android device.
 
-Builds for every platform can also be made on GitHub: Actions -> Build ->
-Run workflow.
+Builds for Android, Windows and Linux can also be made on GitHub:
+Actions -> Build -> Run workflow.
 
 ## License
 
