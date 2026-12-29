@@ -16,8 +16,11 @@ repository on GitHub uses SHA-256 git object names.
   builds. Each platform is its own job with its own tick box.
 - A "Make a release" tick box (off by default) builds every platform and,
   only once all succeeded, creates the tag and one GitHub pre-release. The
-  tag is `v` plus the app's version from `app/pubspec.yaml` without the
-  build number, unless a tag is typed in the optional field.
+  form takes a version (empty means the one in `app/pubspec.yaml`, without
+  the build number; a typed one must match it) and an optional alias that
+  names the release. The tag is `v` plus the version. Before anything is
+  built, the run stops if that tag, a release of that name, or the alias
+  is already taken.
 - Every job clones the repository with plain `git`, not with
   `actions/checkout`.
 
@@ -59,3 +62,8 @@ repository on GitHub uses SHA-256 git object names.
   empty built everything but quietly skipped the release. Now "Make a
   release" turns it on, and the tag comes from the app's version unless
   one is typed.
+- 2026-12-29, the same day: the owner asked for the form to take the
+  version and an optional alias, and for the run to check first that
+  neither is taken. A typed version must match `app/pubspec.yaml`, since
+  the builds show that one. Tested locally with a stand-in for `gh`, not
+  yet on GitHub.
