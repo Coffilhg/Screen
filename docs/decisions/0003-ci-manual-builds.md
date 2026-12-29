@@ -50,3 +50,5 @@ repository on GitHub uses SHA-256 git object names.
   (`flutter-version`) to the one every local test used, so a release
   builds what was tested. macOS and iOS stay out even though public
   repositories build for free: nothing can be tried on Apple devices yet.
+- 2026-12-29, the same day: the owner named that first release an alpha,
+  not a beta: version 0.1.0-alpha.1, release tag `v0.1.0-alpha.1`.

@@ -3,7 +3,7 @@
 Share your screen with the devices around you on the same Wi-Fi, and talk
 about what is on it.
 
-> **Beta (0.1.0-beta.1).** Tried on three Android phones (Android 12, 15
+> **Alpha (0.1.0-alpha.1).** Tried on three Android phones (Android 12, 15
 > and 16) and a Windows computer on one Wi-Fi. Expect rough edges, and
 > please report what you find.
 
@@ -70,7 +70,7 @@ about what is on it.
 
 ## Download
 
-Beta builds for Android, Windows and Linux are on the
+Alpha builds for Android, Windows and Linux are on the
 [Releases](https://github.com/Coffilhg/Screen/releases) page.
 
 - **Android:** take the APK for your phone's processor; almost every
