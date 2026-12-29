@@ -121,6 +121,14 @@ while a video app played full screen; the viewer was the Windows computer.
     Neither is turned on;
   - a Windows viewer of an Android host offering HEVC first got H.264
     and played at 30 frames per second.
+- 2026-12-29, paired: H.264 and HEVC rounds taking turns, on the same
+  phones and Wi-Fi with only 6 quiet devices on it. Frames shown per
+  second over each 110 s round: H.264 10.1, 2.4, 6.7, 12.5, 6.2 (mean
+  7.6); HEVC 9.2, 22.3, 0, 10.6, 23.6 (mean 13.1). While frames flowed,
+  HEVC ran at 17-24 frames per second against H.264's 10-13. One HEVC
+  round never showed a picture: the connection came up, then its route
+  dropped within seconds and no video arrived; no H.264 round did that.
+  With one such round, it is not known whether HEVC caused it.
 - Planned and dropped: replacing the microphone's sound while it records
   (the indicator would show, and the microphone would really be open).
   The WebRTC build's switch to keep it closed made that unnecessary.
@@ -128,8 +136,8 @@ while a video app played full screen; the viewer was the Windows computer.
 ## Not verified
 
 - HEVC from a phone to iOS and macOS viewers (they may take it), and
-  phones whose hardware HEVC encoder misbehaves; one more paired round of
-  HEVC against H.264 on a quiet network.
+  phones whose hardware HEVC encoder misbehaves; why one paired HEVC round
+  never showed a picture.
 
 - The second (low-end) phone as a viewer of this build; phone to phone.
 - Windows sound at volume 0; sound from Linux and macOS hosts (not built).
