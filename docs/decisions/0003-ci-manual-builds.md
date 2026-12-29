@@ -14,8 +14,10 @@ repository on GitHub uses SHA-256 git object names.
   workflow), never on a push. Same shape as Coffer's.
 - A cheap "check" job (format, analysis, tests) runs first and gates the
   builds. Each platform is its own job with its own tick box.
-- An optional release tag (for example `v0.1.0`) builds every platform and,
-  only once all succeeded, creates the tag and one GitHub release.
+- A "Make a release" tick box (off by default) builds every platform and,
+  only once all succeeded, creates the tag and one GitHub pre-release. The
+  tag is `v` plus the app's version from `app/pubspec.yaml` without the
+  build number, unless a tag is typed in the optional field.
 - Every job clones the repository with plain `git`, not with
   `actions/checkout`.
 
@@ -52,3 +54,8 @@ repository on GitHub uses SHA-256 git object names.
   repositories build for free: nothing can be tried on Apple devices yet.
 - 2026-12-29, the same day: the owner named that first release an alpha,
   not a beta: version 0.1.0-alpha.1, release tag `v0.1.0-alpha.1`.
+- 2026-12-29: the owner asked for the release to be a tick box of its own.
+  Before, typing a tag was the only switch, and a run with the field left
+  empty built everything but quietly skipped the release. Now "Make a
+  release" turns it on, and the tag comes from the app's version unless
+  one is typed.
