@@ -228,17 +228,36 @@ jobs:
         run: flutter build apk --release --split-per-abi
       # Proves every APK carries a valid signature from our key and prints
       # the key's public fingerprint (not a secret) so it can be compared
-      # with the one on the offline copy.
+      # with the one on the offline copy. apksigner comes from build-tools
+      # 36.0.0, the version the Android Gradle plugin uses and the one
+      # checked locally; the newest installed one is only a fallback.
+      # Its whole answer is printed whenever something is wrong, so a
+      # failure always says why.
       - name: Check the signatures
         shell: bash
         run: |
-          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          if [ ! -x "$tools/apksigner" ]; then
+            tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          fi
+          echo "apksigner $("$tools/apksigner" --version 2>&1) from $tools"
           for apk in build/app/outputs/flutter-apk/app-*-release.apk; do
-            "$tools/apksigner" verify --print-certs "$apk" | grep -E 'Signer #1 certificate (DN|SHA-256)'
-            if "$tools/apksigner" verify --print-certs "$apk" | grep -q 'CN=Android Debug'; then
+            echo "$apk:"
+            if ! out=$("$tools/apksigner" verify --print-certs "$apk" 2>&1); then
+              echo "$out"
+              echo "::error::$apk does not verify"
+              exit 1
+            fi
+            if ! grep -q 'Signer #1 certificate DN' <<<"$out"; then
+              echo "$out"
+              echo "::error::apksigner named no signer for $apk"
+              exit 1
+            fi
+            if grep -q 'CN=Android Debug' <<<"$out"; then
               echo "::error::$apk is signed with the debug key"
               exit 1
             fi
+            grep -E 'Signer #1 certificate (DN|SHA-256)' <<<"$out"
           done
       - name: Delete the signing key
         if: always()

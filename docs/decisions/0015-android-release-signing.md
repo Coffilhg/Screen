@@ -44,3 +44,15 @@ be limited to protected branches.
 - 2026-12-28: a local build with a throwaway key in the four variables was
   signed with that key; without them it was signed with the debug key and
   printed the warning. The CI steps have not run on GitHub yet.
+- 2026-12-29, the first run on GitHub: the signing key was written and
+  the APKs built (about 5 minutes), then "Check the signatures" failed
+  within a second without printing anything. It had shown only two
+  filtered lines of apksigner's answer, so its error was hidden; it also
+  took whichever build-tools sorted last on the runner. Locally, APKs
+  signed with a throwaway key verified with build-tools 36.0.0. The step
+  now uses 36.0.0 (the newest installed only if it is missing), prints
+  apksigner's whole answer on any failure, and was run locally the way
+  the runner does on three cases: own key (passes, prints the
+  fingerprint), a damaged APK (fails with apksigner's reason), the debug
+  key (fails). Why the first run failed is not known yet; the next run
+  will say.
